@@ -1,8 +1,12 @@
+from fastapi import FastAPI
 from vec_db import init_db
+from api.routers import user, vec
 
-def main():
+app = FastAPI(title="Vector DB API")
+
+@app.on_event("startup")
+def on_startup():
     init_db()
-    print("Vector Database Initialized.")
 
-if __name__ == "__main__":
-    main()
+app.include_router(user.router)
+app.include_router(vec.router)
