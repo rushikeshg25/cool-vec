@@ -5,9 +5,7 @@ from abc import ABC, abstractmethod
 from typing import List, Optional
 
 from google import genai
-from dotenv import load_dotenv
-
-load_dotenv()
+# load_dotenv() handled in __init__ if needed, but we keep it modular here for now
 
 class EmbeddingProvider(ABC):
     """Base class for all embedding providers."""

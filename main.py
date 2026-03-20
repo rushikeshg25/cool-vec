@@ -1,36 +1,31 @@
 import os
-from vec_db import GeminiEmbeddingProvider, SimpleWordEmbedder, tokenize
+from vec_db import GeminiEmbeddingProvider, SimpleWordEmbedder, tokenize, init_db, get_db, VectorEntry
 
 def main():
-    print("--- Simple Vector DB v1: Gemini Embedding ---")
+    init_db()
     
-    # Check if API key is set
     api_key = os.getenv("GOOGLE_API_KEY")
+    embedder = GeminiEmbeddingProvider() if api_key else SimpleWordEmbedder(dimension=8)
+    print(f"Using embedder: {embedder.__class__.__name__}")
     
-    if not api_key:
-        print("Warning: GOOGLE_API_KEY not found in .env. Falling back to SimpleWordEmbedder.")
-        embedder = SimpleWordEmbedder(dimension=8)
-    else:
-        print("Using Gemini (gemini-embedding-001) for embeddings.")
-        embedder = GeminiEmbeddingProvider()
+    db = get_db()
+    new_text = "Vector databases are powerful."
     
-    # Sample sentence
-    sentence = "Hello world of vectors"
-    tokens = tokenize(sentence)
-    
-    print(f"Original sentence: '{sentence}'")
-    print(f"Tokens: {tokens}")
-    
-    print("\nGenerated Embeddings:")
-    for token in tokens[:3]:  # Limit to 3 for brevity
-        try:
-            vector = embedder.embed_text(token)
-            # Show first 5 dimensions
-            vector_preview = vector[:5]
-            vector_str = "[" + ", ".join([f"{v:.4f}" for v in vector_preview]) + ", ...]"
-            print(f"  '{token}' (dim={len(vector)}): {vector_str}")
-        except Exception as e:
-            print(f"  Error embedding '{token}': {e}")
+    try:
+        vec = embedder.embed_text(new_text)
+        entry = VectorEntry(text=new_text, embedding=vec, metadata_json={"type": "demo"})
+        db.add(entry)
+        db.commit()
+        db.refresh(entry)
+        print(f"Inserted entry ID: {entry.id}")
+        
+        # simple query check
+        print(f"Total entries in DB: {db.query(VectorEntry).count()}")
+        
+    except Exception as e:
+        print(f"Error during execution: {e}")
+    finally:
+        db.close()
 
 if __name__ == "__main__":
     main()
