@@ -3,7 +3,9 @@ load_dotenv()
 
 from .embeddings import GeminiEmbeddingProvider, SimpleWordEmbedder
 from .utils import tokenize
-from .database import db, VectorEntry
+from .database import db
+from .models import User, VectorStore, Metadata
+from .types import DistanceMetric
 
 # Simplified exports
 init_db = db.init_db
@@ -15,6 +17,9 @@ __all__ = [
     "tokenize", 
     "init_db", 
     "get_db", 
-    "VectorEntry",
-    "db"
+    "User",
+    "VectorStore",
+    "Metadata",
+    "db",
+    "DistanceMetric"
 ]

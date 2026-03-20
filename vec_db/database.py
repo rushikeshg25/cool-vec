@@ -5,12 +5,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 Base = declarative_base()
 
-class VectorEntry(Base):
-    __tablename__ = "vector_entries"
-    id = Column(Integer, primary_key=True)
-    text = Column(String, nullable=False)
-    embedding = Column(ARRAY(Float), nullable=False)
-    metadata_json = Column(JSON)
 
 class Database:
     _instance = None
