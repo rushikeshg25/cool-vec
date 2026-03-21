@@ -1,4 +1,4 @@
-.PHONY: dev start init install
+.PHONY: dev start init install clean test migrate
 
 # Run the FastAPI dev server with hot reload
 dev:
@@ -10,8 +10,29 @@ start:
 
 # Initialize database tables
 init:
-	python -c "from vec_db import init_db; init_db(); print('DB initialized.')"
+	python3 -c "from vec_db import init_db; init_db(); print('DB initialized.')"
 
 # Install all dependencies
 install:
-	pip install -e ".[dev]"
+	pip3 install -e . && pip3 install numpy hnswlib
+
+# Run storage tests
+test:
+	python3 /tmp/test_vec_store.py && python3 /tmp/test_vecdb.py
+
+# Delete vector data (vectors.bin + hnsw.index)
+clean:
+	rm -rf ./data
+
+# Drop and recreate metadata table (destructive!)
+migrate:
+	python3 -c "\
+	from vec_db.database import db; \
+	from sqlalchemy import text; \
+	engine = db.engine; \
+	conn = engine.connect(); \
+	conn.execute(text('DROP TABLE IF EXISTS metadata CASCADE')); \
+	conn.execute(text('DROP TABLE IF EXISTS vector_store CASCADE')); \
+	conn.commit(); conn.close(); \
+	from vec_db import init_db; init_db(); \
+	print('Schema migrated.')"
