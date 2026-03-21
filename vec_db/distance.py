@@ -1,0 +1,22 @@
+import math
+from typing import List
+from .types import DistanceMetric
+
+def dot(a: List[float], b: List[float]) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+def norm(a: List[float]) -> float:
+    return math.sqrt(sum(x * x for x in a))
+
+def get_distance(vec1: List[float], vec2: List[float], metric: DistanceMetric) -> float:
+    match metric:
+        case DistanceMetric.COSINE:
+            d = dot(vec1, vec2)
+            n = norm(vec1) * norm(vec2)
+            return 1 - (d / n) if n != 0 else 0.0
+        case DistanceMetric.EUCLIDEAN:
+            return math.sqrt(sum((a - b) ** 2 for a, b in zip(vec1, vec2)))
+        case DistanceMetric.DOT_PRODUCT:
+            return -dot(vec1, vec2)
+        case _:
+            raise ValueError(f"Unknown distance metric: {metric}")

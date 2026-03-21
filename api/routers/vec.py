@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
-from vec_db import get_db, VectorStore, Metadata, GeminiEmbeddingProvider, SimpleWordEmbedder, tokenize
+from vec_db import get_db, VectorStore, Metadata, GeminiEmbeddingProvider, SimpleWordEmbedder, tokenize, DistanceMetric
+from vec_db.utils import get_vec_from_id
+from vec_db.distance import get_distance
 from ..auth import get_current_user
 from pydantic import BaseModel
 import os
@@ -44,7 +46,19 @@ def remove_vector(vec_id: int, current_user=Depends(get_current_user), db: Sessi
     return {"message": "Vector deleted successfully"}
 
 @router.post("/distance")
-def calculate_distance(text1: str, text2: str, current_user=Depends(get_current_user)):
-    # This is a simple placeholder for distance calculation
-    # We will need the actual math logic from Step 3 of the info.md
-    return {"message": "Distance calculation logic coming soon", "user": current_user.username}
+def calculate_distance(id1: int, id2: int, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
+    try:    
+        v1=get_vec_from_id(id1, db)
+        v2=get_vec_from_id(id2, db)
+        user_distance_metric = current_user.distance_algo
+        if user_distance_metric is None:
+            user_distance_metric = DistanceMetric.COSINE
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    if not v1 or not v2:
+        raise HTTPException(status_code=404, detail="Vector not found")
+        
+    
+    distance=get_distance(v1.vector_value, v2.vector_value, user_distance_metric)
+    return {"distance": distance}
