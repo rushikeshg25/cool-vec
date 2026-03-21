@@ -1,0 +1,55 @@
+# Version control
+.git
+.gitignore
+
+# Python artifacts
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+dist
+build
+.eggs
+
+# Virtual environments
+.venv
+venv
+env
+
+# IDE / Editor
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# Vector data (rebuilt at runtime)
+data/
+
+# Environment files (secrets)
+.env
+.env.*
+!.env.example
+
+# Documentation & non-essential files
+docs/
+*.md
+!README.md
+LICENSE
+
+# Testing
+tests/
+/tmp/
+
+# CI/CD
+.github/
+
+# Docker
+Dockerfile
+.dockerignore
+docker-compose*.yml
+
+# Misc
+.gemini/
+info.md
+Makefile
