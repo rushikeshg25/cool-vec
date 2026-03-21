@@ -1,4 +1,4 @@
-.PHONY: dev start init install clean test migrate
+.PHONY: dev start init install clean test migrate docker-build docker-run
 
 # Run the FastAPI dev server with hot reload
 dev:
@@ -36,3 +36,14 @@ migrate:
 	conn.commit(); conn.close(); \
 	from vec_db import init_db; init_db(); \
 	print('Schema migrated.')"
+
+# Build Docker image
+docker-build:
+	docker build -t cool-vec .
+
+# Run Docker container (pass DB_URI and other env vars)
+docker-run:
+	docker run --rm -p 8000:8000 \
+		--env-file .env \
+		-v $(PWD)/data:/app/data \
+		cool-vec
