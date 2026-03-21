@@ -24,3 +24,8 @@ init-db = "python main:main"
 dev = "uvicorn main:app --reload --host 127.0.0.1 --port 8000"
 start = "uvicorn main:app --host 0.0.0.0 --port 8000"
 init = "python -c 'from vec_db import init_db; init_db(); print(\"DB initialized.\")'"
+
+[dependency-groups]
+dev = [
+    "pylint>=4.0.5",
+]
