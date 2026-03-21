@@ -1,14 +1,18 @@
+"""Distance calculation utilities."""
 import math
 from typing import List
 from .types import DistanceMetric
 
 def dot(a: List[float], b: List[float]) -> float:
+    """Calculate the dot product of two vectors."""
     return sum(x * y for x, y in zip(a, b))
 
 def norm(a: List[float]) -> float:
+    """Calculate the Euclidean norm of a vector."""
     return math.sqrt(sum(x * x for x in a))
 
 def get_distance(vec1: List[float], vec2: List[float], metric: DistanceMetric) -> float:
+    """Calculate the distance between two vectors using the specified metric."""
     match metric:
         case DistanceMetric.COSINE:
             d = dot(vec1, vec2)

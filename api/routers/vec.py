@@ -1,19 +1,23 @@
+"""Routers for vector operations."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from vec_db import get_db, Metadata, DistanceMetric, get_distance
 from vec_db.storage import VecDB
 from ..auth import get_current_user
-from pydantic import BaseModel
 
 router = APIRouter(prefix="/vec", tags=["vec"])
 
 class VecAddRequest(BaseModel):
+    """Schema for adding a vector."""
     text: str
 
 def get_vec_db(request: Request) -> VecDB:
+    """Dependency to get the VecDB instance from app state."""
     return request.app.state.vec_db
 
 def get_embedder(request: Request):
+    """Dependency to get the embedder instance from app state."""
     return request.app.state.embedder
 
 @router.post("/add")
@@ -24,6 +28,7 @@ def add_vector(
     vdb: VecDB = Depends(get_vec_db),
     embedder=Depends(get_embedder),
 ):
+    """Embed and add a new vector."""
     vec = embedder.embed_text(req.text)
     vec_id = vdb.add(vec)
 
@@ -39,6 +44,7 @@ def remove_vector(
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Remove a vector and its metadata."""
     meta = db.query(Metadata).filter(
         Metadata.vec_id == vec_id,
         Metadata.user_id == current_user.id,
@@ -57,11 +63,12 @@ def calculate_distance(
     current_user=Depends(get_current_user),
     vdb: VecDB = Depends(get_vec_db),
 ):
+    """Calculate the distance between two vector IDs."""
     try:
         v1 = vdb.get(id1)
         v2 = vdb.get(id2)
-    except IndexError:
-        raise HTTPException(status_code=404, detail="Vector not found")
+    except IndexError as exc:
+        raise HTTPException(status_code=404, detail="Vector not found") from exc
 
     metric = current_user.distance_algo or DistanceMetric.COSINE
     distance = get_distance(v1.tolist(), v2.tolist(), metric)
@@ -75,10 +82,11 @@ def get_k_similar_vectors(
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
 ):
+    """Find k most similar vectors to a given vector ID."""
     try:
         vdb.get(vec_id)
-    except IndexError:
-        raise HTTPException(status_code=404, detail="Vector not found")
+    except IndexError as exc:
+        raise HTTPException(status_code=404, detail="Vector not found") from exc
 
     results = vdb.search(vdb.get(vec_id).tolist(), k=k + 1)
     # Filter out self-match

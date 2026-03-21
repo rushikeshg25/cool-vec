@@ -1,23 +1,30 @@
-import struct
+"""Low-level binary vector storage using memory-mapped files."""
 import mmap
-import os
-import numpy as np
+import struct
 from pathlib import Path
-from typing import List, Optional
+from typing import List
+
+import numpy as np
 
 MAGIC = b'COOLVEC\x00'  # Fixed 8 bytes
 VERSION = 1
 HEADER_SIZE = 36         # 8 (magic) + 4 (version) + 8 (n_vecs) + 8 (dim) + 4 (dtype) + 4 (capacity)
 DTYPE_FLOAT32 = 0
 
-class VecStore:
+class VecStore:  # pylint: disable=too-many-instance-attributes
     """Low-level binary vector store with mmap for zero-copy reads."""
 
     def __init__(self, path: str, dim: int = 3072, capacity: int = 1_000_000):
+        """Initialize the vector store."""
         self.path = Path(path)
         self.dim = dim
         self.capacity = capacity
         self.bytes_per_vec = dim * 4  # float32
+        self.n_vecs = 0
+        self._fd = None
+        self._mm = None
+        self._arr = None
+        self._closed = False
 
         if self.path.exists():
             self._open_existing()
@@ -25,10 +32,11 @@ class VecStore:
             self._create_new()
 
     def _create_new(self):
+        """Create a new vector store file."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         total_bytes = HEADER_SIZE + self.capacity * self.bytes_per_vec
 
-        self._fd = open(self.path, "w+b")
+        self._fd = open(self.path, "w+b")  # pylint: disable=consider-using-with
         # Write header
         self._write_header(n_vecs=0)
         # Punch file to full size (sparse on supported filesystems)
@@ -40,7 +48,8 @@ class VecStore:
         self.n_vecs = 0
 
     def _open_existing(self):
-        self._fd = open(self.path, "r+b")
+        """Open an existing vector store file and validate its header."""
+        self._fd = open(self.path, "r+b")  # pylint: disable=consider-using-with
         header = self._read_header()
 
         if header['magic'] != MAGIC:
@@ -57,6 +66,7 @@ class VecStore:
         self._setup_mmap()
 
     def _write_header(self, n_vecs: int):
+        """Write the file header to disk."""
         self._fd.seek(0)
         self._fd.write(struct.pack(
             '<8sIQQII',
@@ -70,6 +80,7 @@ class VecStore:
         self._fd.flush()
 
     def _read_header(self) -> dict:
+        """Read and unpack the file header."""
         self._fd.seek(0)
         raw = self._fd.read(HEADER_SIZE)
         if len(raw) < HEADER_SIZE:
@@ -86,8 +97,9 @@ class VecStore:
         }
 
     def _setup_mmap(self):
+        """Set up memory-mapping for the file."""
         self._mm = mmap.mmap(self._fd.fileno(), 0)
-        # numpy view over the data region (after the 32-byte header)
+        # numpy view over the data region (after the header)
         self._arr = np.ndarray(
             shape=(self.capacity, self.dim),
             dtype=np.float32,
@@ -96,6 +108,7 @@ class VecStore:
         )
 
     def add(self, vec: List[float]) -> int:
+        """Add a vector to the store and return its index."""
         if self.n_vecs >= self.capacity:
             raise RuntimeError(f"Store is full ({self.capacity} vectors)")
 
@@ -107,36 +120,42 @@ class VecStore:
         self._arr[idx] = arr
         self.n_vecs += 1
 
-        # Update n_vecs in header
-        self._fd.seek(8)
+        # Update n_vecs in header (offset 12 for n_vecs in <8sIQQII)
+        # magic(8) + version(4) = 12
+        self._fd.seek(12)
         self._fd.write(struct.pack('<Q', self.n_vecs))
         self._mm.flush()
 
         return idx
 
     def get(self, i: int) -> np.ndarray:
+        """Retrieve a vector by its index."""
         if i < 0 or i >= self.n_vecs:
             raise IndexError(f"Index {i} out of range [0, {self.n_vecs})")
         return self._arr[i]
 
     def get_batch(self, ids: List[int]) -> np.ndarray:
+        """Retrieve multiple vectors by their indices."""
         for i in ids:
             if i < 0 or i >= self.n_vecs:
                 raise IndexError(f"Index {i} out of range [0, {self.n_vecs})")
         return self._arr[ids]
 
     def close(self):
-        if getattr(self, '_closed', False):
+        """Close the file descriptor and memory-mapping."""
+        if self._closed:
             return
         self._closed = True
-        if hasattr(self, '_mm') and self._mm:
+        if self._mm:
             self._mm.flush()
             self._mm.close()
-        if hasattr(self, '_fd') and self._fd:
+        if self._fd:
             self._fd.close()
 
     def __len__(self):
+        """Return the number of vectors in the store."""
         return self.n_vecs
 
     def __del__(self):
+        """Ensure the store is closed upon deletion."""
         self.close()

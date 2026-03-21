@@ -1,9 +1,12 @@
+"""High-level Vector database orchestrator."""
 import os
-import numpy as np
 from pathlib import Path
-from typing import List, Optional, Tuple
-from .vec_store import VecStore
+from typing import List
+
+import numpy as np
+
 from .hnsw_index import HNSWIndex
+from .vec_store import VecStore
 
 class VecDB:
     """High-level orchestrator: embedder + VecStore + HNSW index."""
@@ -15,6 +18,7 @@ class VecDB:
         capacity: int = 1_000_000,
         space: str = "cosine",
     ):
+        """Initialize the VecDB instance."""
         self.db_path = Path(db_path)
         self.db_path.mkdir(parents=True, exist_ok=True)
         self.dim = dim
@@ -33,18 +37,22 @@ class VecDB:
             self.hnsw.load(index_path)
 
     def add(self, vec: List[float]) -> int:
+        """Add a vector to the database and update the HNSW index."""
         idx = self.store.add(vec)
         self.hnsw.add(np.array(vec, dtype=np.float32), idx)
         self._save_index()
         return idx
 
-    def get(self, id: int) -> np.ndarray:
-        return self.store.get(id)
+    def get(self, idx: int) -> np.ndarray:
+        """Retrieve a vector by its index."""
+        return self.store.get(idx)
 
     def get_batch(self, ids: List[int]) -> np.ndarray:
+        """Retrieve a batch of vectors by their indices."""
         return self.store.get_batch(ids)
 
     def search(self, query_vec: List[float], k: int = 5) -> List[dict]:
+        """Search for the k nearest neighbors of a query vector."""
         ids, distances = self.hnsw.search(np.array(query_vec, dtype=np.float32), k=k)
         return [
             {"id": int(i), "distance": float(d)}
@@ -52,17 +60,22 @@ class VecDB:
         ]
 
     def _save_index(self):
+        """Save the HNSW index to disk."""
         self.hnsw.save(str(self.db_path / "hnsw.index"))
 
     def close(self):
+        """Close the storage resources."""
         self.store.close()
 
     @property
     def count(self) -> int:
+        """Return the current number of vectors in the database."""
         return len(self.store)
 
     def __len__(self):
+        """Return the current number of vectors in the database."""
         return self.count
 
     def __del__(self):
+        """Ensure the resources are closed on deletion."""
         self.close()
