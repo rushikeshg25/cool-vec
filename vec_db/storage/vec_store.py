@@ -1,0 +1,142 @@
+import struct
+import mmap
+import os
+import numpy as np
+from pathlib import Path
+from typing import List, Optional
+
+MAGIC = b'COOLVEC\x00'  # Fixed 8 bytes
+VERSION = 1
+HEADER_SIZE = 36         # 8 (magic) + 4 (version) + 8 (n_vecs) + 8 (dim) + 4 (dtype) + 4 (capacity)
+DTYPE_FLOAT32 = 0
+
+class VecStore:
+    """Low-level binary vector store with mmap for zero-copy reads."""
+
+    def __init__(self, path: str, dim: int = 3072, capacity: int = 1_000_000):
+        self.path = Path(path)
+        self.dim = dim
+        self.capacity = capacity
+        self.bytes_per_vec = dim * 4  # float32
+
+        if self.path.exists():
+            self._open_existing()
+        else:
+            self._create_new()
+
+    def _create_new(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        total_bytes = HEADER_SIZE + self.capacity * self.bytes_per_vec
+
+        self._fd = open(self.path, "w+b")
+        # Write header
+        self._write_header(n_vecs=0)
+        # Punch file to full size (sparse on supported filesystems)
+        self._fd.seek(total_bytes - 1)
+        self._fd.write(b'\x00')
+        self._fd.flush()
+
+        self._setup_mmap()
+        self.n_vecs = 0
+
+    def _open_existing(self):
+        self._fd = open(self.path, "r+b")
+        header = self._read_header()
+
+        if header['magic'] != MAGIC:
+            raise ValueError(f"Invalid magic: expected {MAGIC!r}, got {header['magic']!r}")
+        if header['version'] != VERSION:
+            raise ValueError(f"Unsupported version: {header['version']}")
+        if header['dim'] != self.dim:
+            raise ValueError(f"Dimension mismatch: expected {self.dim}, file has {header['dim']}")
+        if header['dtype'] != DTYPE_FLOAT32:
+            raise ValueError(f"Unsupported dtype: {header['dtype']}")
+
+        self.capacity = header['capacity']
+        self.n_vecs = header['n_vecs']
+        self._setup_mmap()
+
+    def _write_header(self, n_vecs: int):
+        self._fd.seek(0)
+        self._fd.write(struct.pack(
+            '<8sIQQII',
+            MAGIC,
+            VERSION,
+            n_vecs,
+            self.dim,
+            DTYPE_FLOAT32,
+            self.capacity,
+        ))
+        self._fd.flush()
+
+    def _read_header(self) -> dict:
+        self._fd.seek(0)
+        raw = self._fd.read(HEADER_SIZE)
+        if len(raw) < HEADER_SIZE:
+            raise ValueError("File too small to contain a valid header")
+
+        magic, version, n_vecs, dim, dtype, capacity = struct.unpack('<8sIQQII', raw)
+        return {
+            'magic': magic,
+            'version': version,
+            'n_vecs': n_vecs,
+            'dim': dim,
+            'dtype': dtype,
+            'capacity': capacity,
+        }
+
+    def _setup_mmap(self):
+        self._mm = mmap.mmap(self._fd.fileno(), 0)
+        # numpy view over the data region (after the 32-byte header)
+        self._arr = np.ndarray(
+            shape=(self.capacity, self.dim),
+            dtype=np.float32,
+            buffer=self._mm,
+            offset=HEADER_SIZE,
+        )
+
+    def add(self, vec: List[float]) -> int:
+        if self.n_vecs >= self.capacity:
+            raise RuntimeError(f"Store is full ({self.capacity} vectors)")
+
+        arr = np.array(vec, dtype=np.float32)
+        if arr.shape != (self.dim,):
+            raise ValueError(f"Expected vector of dim {self.dim}, got shape {arr.shape}")
+
+        idx = self.n_vecs
+        self._arr[idx] = arr
+        self.n_vecs += 1
+
+        # Update n_vecs in header
+        self._fd.seek(8)
+        self._fd.write(struct.pack('<Q', self.n_vecs))
+        self._mm.flush()
+
+        return idx
+
+    def get(self, i: int) -> np.ndarray:
+        if i < 0 or i >= self.n_vecs:
+            raise IndexError(f"Index {i} out of range [0, {self.n_vecs})")
+        return self._arr[i]
+
+    def get_batch(self, ids: List[int]) -> np.ndarray:
+        for i in ids:
+            if i < 0 or i >= self.n_vecs:
+                raise IndexError(f"Index {i} out of range [0, {self.n_vecs})")
+        return self._arr[ids]
+
+    def close(self):
+        if getattr(self, '_closed', False):
+            return
+        self._closed = True
+        if hasattr(self, '_mm') and self._mm:
+            self._mm.flush()
+            self._mm.close()
+        if hasattr(self, '_fd') and self._fd:
+            self._fd.close()
+
+    def __len__(self):
+        return self.n_vecs
+
+    def __del__(self):
+        self.close()
