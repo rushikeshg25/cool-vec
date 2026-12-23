@@ -261,3 +261,12 @@ dim=384, space="cosine", capacity=5000, index_settings={"ef": 80})` or
 `catalog.open("notes")` in a context manager. Use `catalog.names()` to list them.
 Options include an embedding identity dictionary with a matching dimension.
 Existing single-store directories still open directly with VecDB.
+
+Named collections use a local SQLite registry alongside the vector store.
+`notes.add(vector, record_id="doc-1", metadata={"topic": "tea"})` returns a
+collection-scoped ID. Omit the ID for an integer starting at zero. Strings
+and integers are distinct. Duplicate IDs, including deleted IDs, are rejected.
+After a timeout look up the supplied ID before retrying. Use `replace` to
+change the vector without changing its ID. Legacy collection slots initially
+keep their numeric IDs. Back up the whole directory including records.db.
+The HTTP service and standalone VecDB retain their existing numeric API.

@@ -1,0 +1,25 @@
+"""Persistent logical identity independent of physical placement."""
+import pytest
+
+from vec_db import Catalog
+
+
+def test_logical_ids(tmp_path):
+    """IDs remain stable across a physical move, deletion and restart."""
+    catalog = Catalog(tmp_path, owner="alice")
+    with catalog.create("notes", dim=2) as records:
+        assert records.add([1, 0], record_id="a", metadata={"topic": "tea"}) == "a"
+        assert records.add([0, 1]) == 0
+        with pytest.raises(ValueError, match="Duplicate"):
+            records.add([1, 0], record_id="a")
+        records.replace("a", [-1, 0])
+        assert records.search([-1, 0], 1)[0]["id"] == "a"
+        records.delete(0)
+    with catalog.open("notes") as records:
+        assert records.metadata("a") == {"topic": "tea"}
+        assert records.get("a").tolist() == [-1, 0]
+        assert records.add([0, 1]) == 1
+        with pytest.raises(KeyError):
+            records.get(0)
+        with pytest.raises(ValueError, match="Duplicate"):
+            records.add([1, 0], record_id=0)

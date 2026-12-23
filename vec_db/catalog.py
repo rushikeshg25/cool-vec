@@ -5,6 +5,7 @@ import re
 from tempfile import TemporaryDirectory
 
 from .storage import VecDB
+from .records import Collection
 from .storage.files import publish, write_json
 
 
@@ -48,4 +49,4 @@ class Catalog:
         config = json.loads((path / "config.json").read_text("utf8"))
         if not (path / "data" / "vectors.bin").is_file():
             raise ValueError("Missing collection data")
-        return VecDB(path / "data", **config)
+        return Collection(path / "data", config)
