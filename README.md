@@ -285,3 +285,15 @@ records before exact scoring. Lower distances rank first. The inclusive cutoff
 uses unrounded scores. Existing `/vec/similarity` still accepts a stored ID.
 Embedded collections support `docs.query(vector, where={"tag": "tea"})` for
 equality on top-level metadata fields.
+
+### Batch writes
+
+Use `db.add_batch(vectors)`, or `notes.add_batch([{"record_id": "a", "vector": [1, 0]}])`
+for a named collection. Authenticated `POST /vec/batch` accepts
+`{"items":[{"text":"red"},{"text":"blue"}]}` and assigns fresh numeric IDs.
+All paths return IDs in input order. A group fits 1–128 rows and 16 MiB of
+float32 data. Invalid vectors or duplicate collection keys reject the group.
+One redo commit covers the whole group. After a post-commit error reopen to
+resolve the outcome. Service metadata and collection mappings commit separately
+as a group. Unmapped slots are quarantined. Retrying without supplied keys
+can duplicate a successful group.

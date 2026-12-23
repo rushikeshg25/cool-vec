@@ -63,16 +63,23 @@ class Journal:
 
     def append(self, slot, retired, vector):
         """Commit an insert, delete or copy-on-write replacement."""
-        data = b"" if vector is None else vector.tobytes()
-        sequence = self.sequence + 1
-        frame = FRAME.pack(sequence, slot, retired, len(data)) + data
+        self.append_group([(slot, retired, vector)])
+
+    def append_group(self, mutations):
+        """One sync and one commit boundary for the entire group."""
+        sequence, rows = self.sequence, self.rows
         with self.path.open("ab") as output:
             if output.tell() != self.end:
                 raise ValueError("Unexpected log length")
-            output.write(frame + CHECK.pack(crc32(frame)))
+            for slot, retired, vector in mutations:
+                sequence += 1
+                rows += int(slot >= 0)
+                data = b"" if vector is None else vector.tobytes()
+                frame = FRAME.pack(sequence, slot, retired, len(data)) + data
+                output.write(frame + CHECK.pack(crc32(frame)))
             output.flush()
             os.fsync(output.fileno())
-            self._publish(self.base, sequence, output.tell(), self.rows + int(slot >= 0))
+            self._publish(self.base, sequence, output.tell(), rows)
 
     def _frames(self, stream, width):
         for expected in range(self.base + 1, self.sequence + 1):
