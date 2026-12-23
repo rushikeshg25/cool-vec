@@ -6,6 +6,8 @@ from typing import List
 
 import numpy as np
 
+from ..types import DistanceMetric
+from .exact import top_k
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
 
@@ -79,6 +81,18 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             {"id": int(i), "distance": float(d)}
             for i, d in zip(ids, distances)
         ]
+
+    @serialized
+    def exact(  # pylint: disable=too-many-arguments
+        self, query, k=5, eligible=None, *, exclude=None, metric=None, block_size=512
+    ):
+        """Rank unique eligible IDs by distance then row ID, excluding self if supplied."""
+        if metric is None:
+            metric = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
+                      "ip": DistanceMetric.DOT_PRODUCT}[self.hnsw.space]
+        ids = range(self.count) if eligible is None else eligible
+        candidates = (i for i in ids if i != exclude)
+        return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size)
 
     def _save_index(self):
         """Save the HNSW index to disk."""
