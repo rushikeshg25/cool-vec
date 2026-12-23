@@ -1,5 +1,4 @@
 """Vector DB package."""
-from dotenv import load_dotenv
 
 from .embeddings import GeminiEmbeddingProvider, SimpleWordEmbedder
 from .database import db
@@ -8,7 +7,6 @@ from .types import DistanceMetric
 from .distance import get_distance
 from .storage import VecDB
 
-load_dotenv()
 
 init_db = db.init_db
 get_db = db.get_session

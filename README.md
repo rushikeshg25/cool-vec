@@ -61,7 +61,7 @@ make install
 
 ### Configuration
 
-Create a `.env` file in the root directory:
+Start from the project root. Exported variables override settings in the local `.env` file.
 
 ```env
 DB_URI=postgresql://user:password@localhost:5432/mydb
