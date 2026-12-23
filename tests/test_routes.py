@@ -115,3 +115,13 @@ def test_query(records):
     vec.remove_vector(0, *args[:3])
     assert vec.query_vectors(request(text="x", ids=[0]), *args) == []
     assert records.store.count == 3
+
+
+def test_batch_service(records):
+    """Use one ordered application response for a batch."""
+    req = vec.BatchRequest(items=[{"text": "red"}, {"text": "blue"}])
+    embedder = SimpleNamespace(embed_text=lambda _: [0, 1])
+    result = vec.add_batch(req, records.user, records.db, records.store, embedder)
+    assert result["ids"] == [3, 4]
+    rows = records.db.query(Metadata).filter(Metadata.vec_id >= 3).order_by(Metadata.vec_id)
+    assert [row.text for row in rows] == ["red", "blue"]

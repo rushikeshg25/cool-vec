@@ -128,6 +128,32 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         return self._append(vec, -1)
 
     @serialized
+    def add_batch(self, vectors):
+        """Validate first and publish 1 through 128 rows in input order."""
+        size = len(vectors)
+        if not 1 <= size <= 128 or size * self.dim * 4 > 16 * 1024**2:
+            raise ValueError("Expected 1 to 128 rows and at most 16 MiB")
+        if self.count + size > self.store.capacity:
+            raise RuntimeError("Insufficient vector capacity")
+        rows = np.empty((size, self.dim), dtype=np.float32)
+        for index, vector in enumerate(vectors):
+            rows[index] = validate_vector(vector, self.dim, self.hnsw.space == "cosine")
+        ids = list(range(self.count, self.count + size))
+        try:
+            self.wal.append_group((idx, -1, row) for idx, row in zip(ids, rows))
+            self.store.add_batch(rows)
+        except Exception:
+            self.close()
+            raise
+        try:
+            self.hnsw.add_batch(rows, np.asarray(ids))
+        except Exception:
+            self._rebuild()
+            raise
+        self._maybe_checkpoint()
+        return ids
+
+    @serialized
     def replace(self, idx, vec):
         """Replace an embedded record and return its new physical ID."""
         self.get(idx)

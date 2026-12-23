@@ -212,3 +212,32 @@ def query_vectors(
     texts = {m.vec_id: m.text for m in eligible.filter(Metadata.vec_id.in_(selected.keys()))}
     return [{field: (texts[idx] if field == "text" else row[field]) for field in req.fields}
             for idx, row in selected.items() if idx in texts]
+
+
+class BatchRequest(BaseModel, extra="forbid"):
+    """A bounded list of texts, each assigned a fresh numeric ID."""
+    items: list[VecAddRequest] = Field(min_length=1, max_length=128)
+
+
+@router.post("/batch")
+def add_batch(
+    req: BatchRequest,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+    vdb: VecDB = Depends(get_vec_db),
+    embedder=Depends(get_embedder),
+):
+    """Validate embeddings before one grouped insert and one SQL transaction."""
+    vectors = [embedder.embed_text(item.text) for item in req.items]
+    with vdb.lock:
+        try:
+            ids = vdb.add_batch(vectors)
+            db.add_all([Metadata(user_id=current_user.id, vec_id=idx, text=item.text)
+                        for idx, item in zip(ids, req.items)])
+            db.commit()
+        except Exception as exc:
+            recover(db, vdb)
+            if isinstance(exc, ValueError):
+                raise HTTPException(status_code=422, detail="Invalid batch") from exc
+            raise
+    return {"ids": ids}

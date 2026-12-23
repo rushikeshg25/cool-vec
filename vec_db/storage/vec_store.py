@@ -177,15 +177,25 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
 
         arr = validate_vector(vec, self.dim)
         idx = self.n_vecs
-        self._arr[idx] = arr
-        struct.pack_into("<I", self._mm, self._crc_offset(idx), crc32(self._arr[idx]))
-        # Persist the row before publishing the new high-water mark.
+        self.add_batch(arr.reshape(1, self.dim))
+        return idx
+
+    @serialized
+    def add_batch(self, rows):
+        """Write one contiguous group before exposing its final count."""
+        start, end = self.n_vecs, self.n_vecs + len(rows)
+        if end > self.capacity:
+            raise RuntimeError("Insufficient vector capacity")
+        if rows.shape != (len(rows), self.dim) or not np.isfinite(rows).all():
+            raise ValueError("Invalid vector batch")
+        self._arr[start:end] = rows
+        for idx in range(start, end):
+            struct.pack_into("<I", self._mm, self._crc_offset(idx), crc32(self._arr[idx]))
         self._mm.flush()
-        self._mm[:HEADER_SIZE] = self._header(idx + 1)
+        self._mm[:HEADER_SIZE] = self._header(end)
         self._mm.flush(0, HEADER_SIZE)
         os.fsync(self._fd.fileno())
-        self.n_vecs = idx + 1
-        return idx
+        self.n_vecs = end
 
     @serialized
     def get(self, i: int) -> np.ndarray:

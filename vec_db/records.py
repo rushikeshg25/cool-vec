@@ -101,6 +101,23 @@ class Collection:
             self._reconcile()
             raise
 
+    @serialized
+    def add_batch(self, records):
+        """Reserve all IDs before publishing vectors and their mappings."""
+        if not 1 <= len(records) <= 128:
+            raise ValueError("Expected 1 to 128 records")
+        try:
+            with self.sql:
+                keys = [self._reserve(r.get("record_id"), r.get("metadata", {}))
+                        for r in records]
+                slots = self.engine.add_batch([r["vector"] for r in records])
+                for key, slot in zip(keys, slots):
+                    self._assign(key, slot)
+            return keys
+        except Exception:
+            self._reconcile()
+            raise
+
     def _row(self, key):
         row = self.sql.execute("SELECT slot,attrs FROM records WHERE key=? AND slot IS NOT NULL",
                                (key_for(key),)).fetchone()
