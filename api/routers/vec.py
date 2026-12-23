@@ -121,7 +121,7 @@ def calculate_distance(
 
     metric = current_user.distance_algo or DistanceMetric.COSINE
     try:
-        distance = get_distance(v1.tolist(), v2.tolist(), metric)
+        distance = get_distance(v1, v2, metric)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"distance": distance}
