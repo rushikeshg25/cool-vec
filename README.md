@@ -152,6 +152,6 @@ Text must contain a non-space character and fit within 32,768 characters.
 Embeddings must match the configured dimension and contain finite float32 values.
 Cosine requires nonzero vectors. Lower scores are closer. Cosine uses one minus
 normalized similarity, L2 uses ordinary Euclidean distance and inner product uses
-negative dot product. The service index supports cosine similarity queries.
+negative dot product. The service ranks only the authenticated user’s records by exact distance using their selected metric. This scans their eligible rows. The native index remains available for engine searches.
 
 Use `db.exact(query, k=10, eligible=ids, exclude=query_id)` for an exact scan over unique eligible IDs. It returns up to k rows in ascending distance and ID order. The default block size is 512 rows. The standalone `storage.exact.top_k` scan only needs a store.

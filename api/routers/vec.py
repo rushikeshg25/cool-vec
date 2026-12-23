@@ -59,15 +59,26 @@ def remove_vector(
     db.commit()
     return {"message": "Vector deleted successfully"}
 
+def owned(db, user_id, *ids):
+    """Require ownership before reading any physical row."""
+    rows = db.query(Metadata.vec_id).filter(
+        Metadata.vec_id.in_(ids), Metadata.user_id == user_id
+    ).all()
+    if {row.vec_id for row in rows} != set(ids):
+        raise HTTPException(status_code=404, detail="Vector not found")
+
+
 @router.post("/distance")
 def calculate_distance(
     id1: int,
     id2: int,
     current_user=Depends(get_current_user),
+    db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
 ):
     """Calculate the distance between two vector IDs."""
     try:
+        owned(db, current_user.id, id1, id2)
         v1 = vdb.get(id1)
         v2 = vdb.get(id2)
     except IndexError as exc:
@@ -89,16 +100,17 @@ def get_k_similar_vectors(
     vdb: VecDB = Depends(get_vec_db),
 ):
     """Find k most similar vectors to a given vector ID."""
+    owned(db, current_user.id, vec_id)
+    candidates = db.query(Metadata.vec_id).filter(
+        Metadata.user_id == current_user.id
+    ).distinct().yield_per(512)
     try:
-        vdb.get(vec_id)
+        results = vdb.exact(vdb.get(vec_id), k, (row.vec_id for row in candidates),
+                            exclude=vec_id, metric=current_user.distance_algo)
     except IndexError as exc:
         raise HTTPException(status_code=404, detail="Vector not found") from exc
-
-    if current_user.distance_algo not in (None, DistanceMetric.COSINE):
-        raise HTTPException(status_code=422, detail="Search index requires cosine distance")
-    results = vdb.search(vdb.get(vec_id).tolist(), k=k + 1)
-    # Filter out self-match
-    results = [r for r in results if r["id"] != vec_id][:k]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # Enrich with text from metadata
     vec_ids = [r["id"] for r in results]
@@ -114,5 +126,5 @@ def get_k_similar_vectors(
             "distance": round(r["distance"], 6),
             "text": text_map.get(r["id"]),
         }
-        for r in results
+        for r in results if r["id"] in text_map
     ]
