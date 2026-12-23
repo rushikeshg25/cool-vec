@@ -1,0 +1,177 @@
+"""Collection-level record identities and metadata backed by local SQLite."""
+import json
+import sqlite3
+
+from .storage import VecDB
+from .storage.files import write_json
+from .storage.vec_store import serialized
+
+
+def key_for(value):
+    """Keep integer and string keys distinct, even for numeric strings."""
+    if isinstance(value, str) and 0 < len(value) <= 256:
+        return json.dumps(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**63:
+        return str(value)
+    raise ValueError("Expected a nonempty string or nonnegative integer ID")
+
+
+class Collection:
+    """The local mapping commits visibility after durable vector insertion."""
+
+    def __init__(self, directory, config):
+        self.engine = VecDB(directory, **config)
+        self.lock, self.owner = self.engine.lock, self.engine.owner
+        self.closed = False
+        self.sql = None
+        try:
+            marker = directory / "registry.json"
+            registry = directory / "records.db"
+            if marker.exists() and not registry.is_file():
+                raise ValueError("Missing collection registry")
+            self.sql = sqlite3.connect(registry, check_same_thread=False)
+            self._initialize(marker.exists())
+            if not marker.exists():
+                write_json(marker, {"version": 1})
+        except BaseException:
+            self.close()
+            raise
+
+    def _initialize(self, existing):
+        with self.sql:
+            self.sql.execute("BEGIN IMMEDIATE")
+            self.sql.execute("CREATE TABLE IF NOT EXISTS records ("
+                             "key TEXT PRIMARY KEY, slot INTEGER UNIQUE, attrs TEXT NOT NULL)")
+            self.sql.execute("CREATE TABLE IF NOT EXISTS counter (next INTEGER NOT NULL)")
+            if not self.sql.execute("SELECT 1 FROM counter").fetchone():
+                if existing:
+                    raise ValueError("Incomplete collection registry")
+                # Adopt existing numeric labels once on a pre-registry collection.
+                self.sql.execute("INSERT INTO counter VALUES (?)", (self.engine.count,))
+                self.sql.executemany("INSERT INTO records VALUES (?, ?, '{}')",
+                                     ((str(i), None if i in self.engine.deleted else i)
+                                      for i in range(self.engine.count)))
+        self._reconcile()
+
+    def _reconcile(self):
+        rows = self.sql.execute("SELECT slot FROM records WHERE slot IS NOT NULL")
+        live = {slot for slot, in rows}
+        if any(i < 0 or i >= self.engine.count or i in self.engine.deleted for i in live):
+            raise ValueError("Invalid collection mapping")
+        self.engine.quarantine(set(range(self.engine.count)) - live - self.engine.deleted)
+
+    @property
+    def store(self):
+        """Underlying storage for diagnostics."""
+        return self.engine.store
+
+    @property
+    def hnsw(self):
+        """Underlying index for diagnostics."""
+        return self.engine.hnsw
+
+    def _reserve(self, record_id, metadata):
+        if not isinstance(metadata, dict):
+            raise ValueError("Expected a metadata object")
+        if record_id is None:
+            record_id, = self.sql.execute("SELECT next FROM counter").fetchone()
+            lookup = "SELECT 1 FROM records WHERE key=?"
+            while self.sql.execute(lookup, (str(record_id),)).fetchone():
+                record_id += 1
+            self.sql.execute("UPDATE counter SET next=?", (record_id + 1,))
+        try:
+            self.sql.execute("INSERT INTO records VALUES (?, NULL, ?)",
+                             (key_for(record_id), json.dumps(metadata, allow_nan=False)))
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Duplicate record ID") from exc
+        return record_id
+
+    def _assign(self, key, slot):
+        self.sql.execute("UPDATE records SET slot=? WHERE key=?", (slot, key_for(key)))
+
+    @serialized
+    def add(self, vector, *, record_id=None, metadata=None):
+        """Insert a new public key. Previously used IDs remain reserved."""
+        try:
+            with self.sql:
+                key = self._reserve(record_id, {} if metadata is None else metadata)
+                self._assign(key, self.engine.add(vector))
+            return key
+        except Exception:
+            self._reconcile()
+            raise
+
+    def _row(self, key):
+        row = self.sql.execute("SELECT slot,attrs FROM records WHERE key=? AND slot IS NOT NULL",
+                               (key_for(key),)).fetchone()
+        if row is None:
+            raise KeyError(key)
+        return row
+
+    @serialized
+    def replace(self, key, vector):
+        """Commit a new slot before retiring the original row."""
+        old, _ = self._row(key)
+        try:
+            with self.sql:
+                self._assign(key, self.engine.add(vector))
+        except Exception:
+            self._reconcile()
+            raise
+        self.engine.delete(old)
+        return key
+
+    @serialized
+    def delete(self, key):
+        """Keep the public key reserved after deletion."""
+        slot, _ = self._row(key)
+        with self.sql:
+            self._assign(key, None)
+        self.engine.delete(slot)
+
+    @serialized
+    def get(self, key):
+        """Look up a vector by its collection-scoped ID."""
+        return self.engine.get(self._row(key)[0])
+
+    @serialized
+    def metadata(self, key):
+        """Return an independent copy of the record attributes."""
+        return json.loads(self._row(key)[1])
+
+    def _results(self, matches):
+        results = []
+        for match in matches:
+            key, = self.sql.execute("SELECT key FROM records WHERE slot=?",
+                                    (match["id"],)).fetchone()
+            results.append({**match, "id": json.loads(key)})
+        return results
+
+    @serialized
+    def search(self, vector, k=5):
+        """Return public IDs in approximate ranking order."""
+        return self._results(self.engine.search(vector, k))
+
+    @serialized
+    def exact(self, vector, k=5):
+        """Return public IDs in exact ranking order."""
+        return self._results(self.engine.exact(vector, k))
+
+    @serialized
+    def checkpoint(self):
+        """Checkpoint the collection's index."""
+        self.engine.checkpoint()
+
+    def close(self):
+        """Release both storage handles."""
+        with self.lock:
+            self.closed = True
+            if self.sql is not None:
+                self.sql.close()
+            self.engine.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
