@@ -15,6 +15,18 @@ VERSION = 1
 HEADER_SIZE = 36         # 8 (magic) + 4 (version) + 8 (n_vecs) + 8 (dim) + 4 (dtype) + 4 (capacity)
 DTYPE_FLOAT32 = 0
 
+def validate_vector(vec, dim, cosine=False):
+    """Return a finite float32 vector safe for native distance calculations."""
+    arr = np.asarray(vec, dtype=np.float32)
+    if arr.shape != (dim,) or not np.isfinite(arr).all():
+        raise ValueError(f"Expected {dim} finite components")
+    # A quarter of float32 maximum leaves headroom for squared L2 differences.
+    squared = np.dot(arr, arr)
+    if squared > float.fromhex("0x1.fffffep+125") or (cosine and squared == 0):
+        raise ValueError("Unsupported vector magnitude")
+    return arr
+
+
 def serialized(method):
     """Serialize storage and graph operations under the same reentrant lock."""
     @wraps(method)
@@ -144,10 +156,7 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         if self.n_vecs >= self.capacity:
             raise RuntimeError(f"Store is full ({self.capacity} vectors)")
 
-        arr = np.array(vec, dtype=np.float32)
-        if arr.shape != (self.dim,):
-            raise ValueError(f"Expected vector of dim {self.dim}, got shape {arr.shape}")
-
+        arr = validate_vector(vec, self.dim)
         idx = self.n_vecs
         self._arr[idx] = arr
         # Persist the row before publishing the new high-water mark.

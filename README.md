@@ -147,3 +147,9 @@ requires reopening the store before retrying. Back up existing files before
 upgrading and inspect any disagreement between the index and the stored row count.
 
 Use one Linux worker per storage path on a local filesystem with advisory locking. Open the database after forking. A second writer fails fast. Requests share a reentrant lock covering row access, graph operations and close.
+
+Text must contain a non-space character and fit within 32,768 characters.
+Embeddings must match the configured dimension and contain finite float32 values.
+Cosine requires nonzero vectors. Lower scores are closer. Cosine uses one minus
+normalized similarity, L2 uses ordinary Euclidean distance and inner product uses
+negative dot product. The service index supports cosine similarity queries.
