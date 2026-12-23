@@ -155,3 +155,14 @@ normalized similarity, L2 uses ordinary Euclidean distance and inner product use
 negative dot product. The service ranks only the authenticated user’s records by exact distance using their selected metric. This scans their eligible rows. The native index remains available for engine searches.
 
 Use `db.exact(query, k=10, eligible=ids, exclude=query_id)` for an exact scan over unique eligible IDs. It returns up to k rows in ascending distance and ID order. The default block size is 512 rows. The standalone `storage.exact.top_k` scan only needs a store.
+
+### Commit and retry policy
+
+Use a dedicated data directory paired with one metadata database. SQL commit
+makes a service record visible. The writer lock covers the append and commit.
+At startup and after an ambiguous failure the service checks SQL, quarantines
+unmapped slots and refuses conflicting mappings. Quarantine does not erase or
+reuse bytes. Restore both stores together. An embedded database opened directly
+has no SQL visibility rules, so never share its directory with a service.
+A timeout can follow a successful commit. Retrying an add creates a new ID and
+may duplicate the content. There is no idempotency key.

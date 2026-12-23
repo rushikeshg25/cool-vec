@@ -62,3 +62,35 @@ def test_delete(records, tmp_path):
     for search in (reopened.search, reopened.exact):
         assert {row["id"] for row in search([0, 1])} == {0, 1}
     reopened.close()
+
+
+@pytest.mark.parametrize("stage", ["graph", "snapshot", "commit", "response"])
+def test_insert_failure(records, monkeypatch, stage):
+    """A failed request cannot expose a slot without committed metadata."""
+    store, session = records.store, records.db
+    commit = session.commit
+
+    def fail(*_args):
+        if stage == "response":
+            commit()
+        raise OSError("injected")
+
+    if stage == "graph":
+        monkeypatch.setattr(store.hnsw, "add", fail)
+    elif stage == "snapshot":
+        monkeypatch.setattr(store.hnsw, "save", fail)
+    else:
+        monkeypatch.setattr(session, "commit", fail)
+    embedder = SimpleNamespace(embed_text=lambda _: [1, 1])
+    with pytest.raises(OSError):
+        vec.add_vector(vec.VecAddRequest(text="test"), records.user, session, store, embedder)
+    committed = {row.vec_id for row in session.query(Metadata)}
+    assert (3 in committed) == (stage == "response")
+    assert {m["id"] for m in store.exact([1, 1])} == committed
+
+
+def test_reconciliation(records):
+    """An interrupted write without SQL metadata is excluded on startup."""
+    records.store.add([1, 1])
+    vec.reconcile(records.db, records.store)
+    assert {m["id"] for m in records.store.search([1, 1])} == {0, 1, 2}

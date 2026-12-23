@@ -3,6 +3,7 @@ import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from vec_db.database import db
 from vec_db import init_db, VecDB, GeminiEmbeddingProvider, SimpleWordEmbedder
 from api.routers import user, vec
 
@@ -20,9 +21,13 @@ vec_db = VecDB(
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Manage application lifespan: initialize DB on startup, close VecDB on shutdown."""
-    init_db()
-    yield
-    vec_db.close()
+    try:
+        init_db()
+        with db.SessionFactory() as session:  # pylint: disable=not-callable
+            vec.reconcile(session, vec_db)
+        yield
+    finally:
+        vec_db.close()
 
 app = FastAPI(title="Cool Vec", lifespan=lifespan)
 
