@@ -139,3 +139,9 @@ curl -X POST "http://127.0.0.1:8000/vec/add" \
 curl -X POST "http://127.0.0.1:8000/vec/similarity?vec_id=0&k=3" \
      -H "Authorization: Bearer <your_token>"
 ```
+
+### Storage writes
+
+An append flushes the row before synchronizing its count. A failed synchronization
+requires reopening the store before retrying. Back up existing files before
+upgrading and inspect any disagreement between the index and the stored row count.
