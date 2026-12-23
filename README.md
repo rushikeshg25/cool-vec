@@ -122,7 +122,7 @@ Calculates the exact distance between two vector IDs using the user's preferred 
 - **Query Params**: `id1=(int)`, `id2=(int)`
 
 #### DELETE `/vec/{vec_id}`
-Removes a vector's metadata. Note: The vector slot in binary storage is currently marked as inactive by removing metadata link.
+Deletes owned metadata and persists a deletion marker. Repeating a delete returns 404. Deleted slots stay allocated and are excluded from database reads and searches.
 
 ## Examples
 

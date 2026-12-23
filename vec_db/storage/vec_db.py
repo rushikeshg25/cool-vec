@@ -1,4 +1,5 @@
 """High-level Vector database orchestrator."""
+import json
 import math
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import List
 import numpy as np
 
 from ..types import DistanceMetric
+from .files import write_json
 from .exact import top_k
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
@@ -37,6 +39,11 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.lock = self.store.lock
         self.closed = False
 
+        markers = self.db_path / "deleted.json"
+        self.deleted = set(json.loads(markers.read_text("utf8"))) if markers.exists() else set()
+        if any(i < 0 or i >= self.count for i in self.deleted):
+            raise ValueError("Invalid deletion marker")
+
         # HNSW index
         self.hnsw = HNSWIndex(dim=dim, capacity=capacity, space=space)
         index_path = str(self.db_path / "hnsw.index")
@@ -56,13 +63,24 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         return idx
 
     @serialized
+    def delete(self, idx):
+        """Persist a logical deletion without reusing the row number."""
+        self.get(idx)
+        self.deleted.add(idx)
+        write_json(self.db_path / "deleted.json", sorted(self.deleted))
+
+    @serialized
     def get(self, idx: int) -> np.ndarray:
         """Retrieve a vector by its index."""
+        if idx in self.deleted:
+            raise IndexError("Vector deleted")
         return self.store.get(idx)
 
     @serialized
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve a batch of vectors by their indices."""
+        if self.deleted.intersection(ids):
+            raise IndexError("Vector deleted")
         return self.store.get_batch(ids)
 
     @serialized
@@ -70,6 +88,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         """Search for the k nearest neighbors of a query vector."""
         if not isinstance(k, int) or k < 1:
             raise ValueError("k must be positive")
+        if self.deleted:
+            return self.exact(query_vec, k)
         space = self.hnsw.space
         query = validate_vector(query_vec, self.dim, space == "cosine")
         ids, distances = self.hnsw.search(query, k=k)
@@ -91,7 +111,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             metric = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
                       "ip": DistanceMetric.DOT_PRODUCT}[self.hnsw.space]
         ids = range(self.count) if eligible is None else eligible
-        candidates = (i for i in ids if i != exclude)
+        candidates = (i for i in ids if i != exclude and i not in self.deleted)
         return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size)
 
     def _save_index(self):

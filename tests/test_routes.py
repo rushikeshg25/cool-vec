@@ -42,3 +42,23 @@ def test_ownership(records):
     for k in (1, 5):
         matches = vec.get_k_similar_vectors(0, k, *args)
         assert matches == [{"id": 2, "text": "2", "distance": 1.0}]
+
+
+def test_delete(records, tmp_path):
+    """Removed records stay unavailable across reopen."""
+    from vec_db import VecDB  # pylint: disable=import-outside-toplevel
+    args = (records.user, records.db, records.store)
+    vec.remove_vector(2, *args)
+    with pytest.raises(HTTPException) as error:
+        vec.remove_vector(2, *args)
+    assert error.value.status_code == 404
+    assert not vec.get_k_similar_vectors(0, 2, *args)
+    records.store.close()
+    reopened = VecDB(tmp_path, 2, 16)
+    with pytest.raises(IndexError):
+        reopened.get(2)
+    with pytest.raises(IndexError):
+        reopened.get_batch([0, 2])
+    for search in (reopened.search, reopened.exact):
+        assert {row["id"] for row in search([0, 1])} == {0, 1}
+    reopened.close()
