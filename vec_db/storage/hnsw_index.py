@@ -24,6 +24,7 @@ class HNSWIndex:
 
         self.index = hnswlib.Index(space=space, dim=dim)
         self.index.init_index(max_elements=capacity, M=m, ef_construction=ef_construction)
+        self.ef = ef
         self.index.set_ef(ef)
 
     def add(self, vec: np.ndarray, idx: int):
@@ -50,7 +51,10 @@ class HNSWIndex:
         p = Path(path)
         if not p.exists():
             return
-        self.index.load_index(str(path), max_elements=self.capacity)
+        restored = hnswlib.Index(space=self.space, dim=self.dim)
+        restored.load_index(str(path), max_elements=self.capacity)
+        restored.set_ef(self.ef)
+        self.index = restored
 
     def __len__(self):
         """Return the number of elements in the HNSW index."""
