@@ -54,6 +54,10 @@ class Collection:
         self._reconcile()
 
     def _reconcile(self):
+        if self.engine.closed:
+            # Preserve the original storage error. Reconcile on the next open.
+            self.close()
+            return
         rows = self.sql.execute("SELECT slot FROM records WHERE slot IS NOT NULL")
         live = {slot for slot, in rows}
         if any(i < 0 or i >= self.engine.count or i in self.engine.deleted for i in live):

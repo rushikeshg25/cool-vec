@@ -297,3 +297,10 @@ One redo commit covers the whole group. After a post-commit error reopen to
 resolve the outcome. Service metadata and collection mappings commit separately
 as a group. Unmapped slots are quarantined. Retrying without supplied keys
 can duplicate a successful group.
+
+Set `grow=True` on VecDB or catalog creation to interpret capacity as the
+row count per segment. A v2 file remains segment zero. Additional fixed-size
+files are preallocated on Linux before the versioned manifest and log commit.
+Choose a segment size that fits the available disk. Reopen automatically
+detects segmented stores. The graph grows in memory. Back up the manifest,
+all segments and recovery files together. Fixed capacity remains the default.

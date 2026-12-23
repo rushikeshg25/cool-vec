@@ -9,6 +9,7 @@ from typing import List
 import numpy as np
 
 from ..types import DistanceMetric
+from .segments import Segments
 from .wal import Journal
 from .files import publish, write_json
 from .exact import top_k
@@ -24,7 +25,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         dim: int = 3072,
         capacity: int = 1_000_000,
         space: str = "cosine",
-        *, identity=None, checkpoint_every=1000, index_settings=None,
+        *, identity=None, checkpoint_every=1000, index_settings=None, grow=False,
     ):
         """Initialize the VecDB instance."""
         if not isinstance(checkpoint_every, int) or checkpoint_every < 1:
@@ -43,12 +44,10 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.db_path.mkdir(parents=True, exist_ok=True)
         self.dim = dim
 
-        # Binary vector store
-        self.store = VecStore(
-            path=str(self.db_path / "vectors.bin"),
-            dim=dim,
-            capacity=capacity,
-        )
+        if grow or (self.db_path / "segments.json").exists():
+            self.store = Segments(self.db_path, dim, capacity)
+        else:
+            self.store = VecStore(self.db_path / "vectors.bin", dim, capacity)
 
         self.owner = self.store.owner
         self.lock = self.store.lock
@@ -133,11 +132,10 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         size = len(vectors)
         if not 1 <= size <= 128 or size * self.dim * 4 > 16 * 1024**2:
             raise ValueError("Expected 1 to 128 rows and at most 16 MiB")
-        if self.count + size > self.store.capacity:
-            raise RuntimeError("Insufficient vector capacity")
         rows = np.empty((size, self.dim), dtype=np.float32)
         for index, vector in enumerate(vectors):
             rows[index] = validate_vector(vector, self.dim, self.hnsw.space == "cosine")
+        self._reserve(size)
         ids = list(range(self.count, self.count + size))
         try:
             self.wal.append_group((idx, -1, row) for idx, row in zip(ids, rows))
@@ -159,10 +157,23 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.get(idx)
         return self._append(vec, idx)
 
+    def _reserve(self, size):
+        required = self.count + size
+        if required <= self.store.capacity:
+            return
+        if not isinstance(self.store, Segments):
+            raise RuntimeError("Insufficient vector capacity")
+        try:
+            self.store.reserve(required)
+            self.hnsw.index.resize_index(self.store.capacity)
+            self.hnsw.capacity = self.store.capacity
+        except Exception:
+            self.close()
+            raise
+
     def _append(self, vec, retired):
-        if self.count >= self.store.capacity:
-            raise RuntimeError("Vector store is full")
         vec = validate_vector(vec, self.dim, self.hnsw.space == "cosine", snapshot=True)
+        self._reserve(1)
         try:
             self.wal.append(self.count, retired, vec)
             idx = self.store.add(vec)
