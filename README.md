@@ -186,3 +186,15 @@ model, dimension and normalization at open. Keep the provider fixed for the
 process lifetime. For an unknown legacy collection or a model change, back up
 both stores and re-embed the original text into a new directory with a matching
 fresh metadata database. Never relabel existing vectors.
+
+### Write-ahead recovery
+
+VecDB synchronizes checksummed, sequenced frames in a redo log before publishing
+the committed byte offset in wal.json. That publication commits an embedded
+insert, deletion or copy-on-write replacement (which returns a new slot).
+Recovery reuses identical rows, appends missing rows and restores tombstones.
+Only a tail beyond the committed offset may be discarded. Corrupt committed
+frames or primary data require operator recovery. A failed write after publication
+can take effect on reopen. Reopen after I/O failures before retrying.
+The HTTP service still requires committed SQL metadata for visibility.
+Back up the entire directory and SQL together with the writer stopped.

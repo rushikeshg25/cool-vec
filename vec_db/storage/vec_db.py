@@ -8,6 +8,7 @@ from typing import List
 import numpy as np
 
 from ..types import DistanceMetric
+from .wal import Journal
 from .files import write_json
 from .exact import top_k
 from .hnsw_index import HNSWIndex
@@ -52,6 +53,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if any(i < 0 or i >= self.count for i in self.deleted):
             raise ValueError("Invalid deletion marker")
 
+        self.wal = Journal(self.db_path, self.store, self.deleted)
         # HNSW index
         self.hnsw = HNSWIndex(dim=dim, capacity=capacity, space=space)
         index_path = str(self.db_path / "hnsw.index")
@@ -60,6 +62,9 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             if len(self.hnsw) > self.count:
                 self.close()
                 raise ValueError("Index ahead of vector count; inspect before appending")
+
+        for idx in range(len(self.hnsw), self.count):
+            self.hnsw.add(self.store.get(idx), idx)
 
     def _check_identity(self, identity):
         path = self.db_path / "embedding.json"
@@ -74,8 +79,26 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     @serialized
     def add(self, vec: List[float]) -> int:
         """Add a vector to the database and update the HNSW index."""
-        vec = validate_vector(vec, self.dim, self.hnsw.space == "cosine")
-        idx = self.store.add(vec)
+        return self._append(vec, -1)
+
+    @serialized
+    def replace(self, idx, vec):
+        """Replace an embedded record and return its new physical ID."""
+        self.get(idx)
+        return self._append(vec, idx)
+
+    def _append(self, vec, retired):
+        if self.count >= self.store.capacity:
+            raise RuntimeError("Vector store is full")
+        vec = validate_vector(vec, self.dim, self.hnsw.space == "cosine").copy()
+        try:
+            self.wal.append(self.count, retired, vec)
+            idx = self.store.add(vec)
+        except Exception:
+            self.close()
+            raise
+        if retired >= 0:
+            self.deleted.add(retired)
         self.hnsw.add(vec, idx)
         self._save_index()
         return idx
@@ -84,8 +107,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     def delete(self, idx):
         """Persist a logical deletion without reusing the row number."""
         self.get(idx)
+        try:
+            self.wal.append(-1, idx, None)
+        except Exception:
+            self.close()
+            raise
         self.deleted.add(idx)
-        write_json(self.db_path / "deleted.json", sorted(self.deleted))
 
     @serialized
     def get(self, idx: int) -> np.ndarray:
