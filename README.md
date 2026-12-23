@@ -6,7 +6,7 @@ A high-performance, minimalist vector database implementation featuring custom b
 
 ## Key Features
 
-- Custom binary vector storage with 36-byte header and O(1) random access.
+- Custom binary vector storage with 40-byte header and O(1) random access.
 - Memory-mapped (mmap) vector retrieval with copied results safe to use after close.
 - HNSW (Hierarchical Navigable Small World) indexing for fast approximate kNN search.
 - JWT-based authentication for secure multi-user access.
@@ -23,22 +23,32 @@ The system is divided into three primary layers:
 
 ## Storage Specification (`vectors.bin`)
 
-Vectors are stored in a flat binary file with a persistent 36-byte header.
+Vectors are stored in a flat binary file with a persistent 40-byte header.
 
 ### Header Anatomy
 
 | Offset | Size | Field | Type | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | 0-7 | 8 B | magic | bytes | `b'COOLVEC\x00'` |
-| 8-11 | 4 B | version | uint32 | `1` |
+| 8-11 | 4 B | version | uint32 | `2` |
 | 12-19 | 8 B | n_vecs | uint64 | Current vector count |
 | 20-27 | 8 B | dim | uint64 | Vector dimensionality (e.g., 3072) |
 | 28-31 | 4 B | dtype | uint32 | `0` (float32) |
 | 32-35 | 4 B | capacity| uint32 | Maximum vector capacity |
+| 36-39 | 4 B | header CRC32 | uint32 | Checksum of bytes 0 through 35 |
 
 ### Vector Data Region
 
-Starting at offset 36, vectors are stored contiguously without padding. The byte offset for vector `i` is calculated as: `36 + i * dim * 4`.
+Starting at offset 40, vectors are stored contiguously without padding. The byte offset for vector `i` is calculated as: `40 + i * dim * 4`.
+
+A table of little-endian CRC32 values follows the reserved vector region, one
+per slot. Opening verifies file length, header and all published rows. Damage
+to primary data stops startup. Restore a verified backup before continuing.
+Version 1 has no checksum evidence. Keep the original files and SQL snapshot,
+export live records with the matching old release offline, verify their IDs and
+provenance, and import into a fresh version 2 directory. There is no automatic
+in-place migration. Re-embedding from verified source text is safest when
+the old count or embedding identity is uncertain.
 
 ## Getting Started
 
