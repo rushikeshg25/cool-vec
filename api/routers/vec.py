@@ -1,6 +1,8 @@
 """Routers for vector operations."""
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 from vec_db import get_db, Metadata, DistanceMetric, get_distance
 from vec_db.storage import VecDB
@@ -163,3 +165,50 @@ def get_k_similar_vectors(
         }
         for r in results if r["id"] in text_map
     ]
+
+class SearchRequest(BaseModel, extra="forbid"):
+    """Exactly one query source and optional owner-scoped predicates."""
+    vector: list[float] | None = Field(default=None, min_length=1, max_length=65536)
+    text: str | None = Field(default=None, min_length=1, max_length=32768, pattern=r"\S")
+    k: int = Field(default=5, ge=1, le=100)
+    ids: list[int] | None = Field(default=None, max_length=1000)
+    text_prefix: str | None = Field(default=None, max_length=1024)
+    max_distance: float | None = Field(default=None, allow_inf_nan=False)
+    fields: list[Literal["id", "distance", "text"]] = Field(
+        default=["id", "distance", "text"], min_length=1, max_length=3
+    )
+
+    @model_validator(mode="after")
+    def one_source(self):
+        """Reject ambiguous requests before calling the provider."""
+        if (self.vector is None) == (self.text is None):
+            raise ValueError("Provide exactly one of text or vector")
+        return self
+
+
+@router.post("/query")
+def query_vectors(
+    req: SearchRequest,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+    vdb: VecDB = Depends(get_vec_db),
+    embedder=Depends(get_embedder),
+):
+    """Search eligible records without inserting the query."""
+    query = req.vector if req.vector is not None else embedder.embed_text(req.text)
+    eligible = db.query(Metadata).filter(Metadata.user_id == current_user.id)
+    if req.ids is not None:
+        eligible = eligible.filter(Metadata.vec_id.in_(req.ids))
+    if req.text_prefix is not None:
+        eligible = eligible.filter(Metadata.text.startswith(req.text_prefix, autoescape=True))
+    candidates = eligible.with_entities(Metadata.vec_id).yield_per(512)
+    try:
+        matches = vdb.exact(query, req.k, (row.vec_id for row in candidates),
+                            metric=current_user.distance_algo)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid query vector") from exc
+    selected = {m["id"]: m for m in matches
+                if req.max_distance is None or m["distance"] <= req.max_distance}
+    texts = {m.vec_id: m.text for m in eligible.filter(Metadata.vec_id.in_(selected.keys()))}
+    return [{field: (texts[idx] if field == "text" else row[field]) for field in req.fields}
+            for idx, row in selected.items() if idx in texts]

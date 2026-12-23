@@ -23,3 +23,12 @@ def test_logical_ids(tmp_path):
             records.get(0)
         with pytest.raises(ValueError, match="Duplicate"):
             records.add([1, 0], record_id=0)
+
+
+def test_predicates(tmp_path):
+    """An eligible row can rank outside the global top k."""
+    with Catalog(tmp_path, owner="sample").create("docs", dim=2) as docs:
+        docs.add([1, 0], metadata={"tag": "tea"})
+        docs.add([0, 1], metadata={"tag": "milk"}, record_id="milk")
+        assert docs.query([1, 0], 1, where={"tag": "milk"})[0]["id"] == "milk"
+        assert not docs.query([1, 0], 1, where={"tag": "milk"}, max_distance=0)

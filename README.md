@@ -270,3 +270,18 @@ After a timeout look up the supplied ID before retrying. Use `replace` to
 change the vector without changing its ID. Legacy collection slots initially
 keep their numeric IDs. Back up the whole directory including records.db.
 The HTTP service and standalone VecDB retain their existing numeric API.
+
+### Query without inserting
+
+Authenticated `POST /vec/query` accepts either `text` or a raw `vector` in the
+configured embedding space. Example body for the active provider
+
+```json
+{"text":"tea","k":5,"text_prefix":"Recipe","max_distance":0.5,"fields":["id","text"]}
+```
+
+The optional `ids` filter and literal text prefix restrict the caller's eligible
+records before exact scoring. Lower distances rank first. The inclusive cutoff
+uses unrounded scores. Existing `/vec/similarity` still accepts a stored ID.
+Embedded collections support `docs.query(vector, where={"tag": "tea"})` for
+equality on top-level metadata fields.

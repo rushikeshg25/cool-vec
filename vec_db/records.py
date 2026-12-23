@@ -158,6 +158,20 @@ class Collection:
         return self._results(self.engine.exact(vector, k))
 
     @serialized
+    def query(self, vector, k=5, *, where=None, max_distance=None):
+        """Match a conjunction of top-level metadata equality predicates."""
+        def eligible():
+            rows = self.sql.execute("SELECT slot,attrs FROM records WHERE slot IS NOT NULL")
+            for slot, encoded in rows:
+                attrs = json.loads(encoded)
+                if not where or all(key in attrs and attrs[key] == v for key, v in where.items()):
+                    yield slot
+
+        matches = self.engine.exact(vector, k, eligible())
+        return self._results([m for m in matches
+                              if max_distance is None or m["distance"] <= max_distance])
+
+    @serialized
     def checkpoint(self):
         """Checkpoint the collection's index."""
         self.engine.checkpoint()
