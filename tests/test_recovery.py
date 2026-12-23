@@ -10,6 +10,7 @@ def test_rebuild(engine, tmp_path, damage):
     engine.add([1, 0])
     engine.add([0, 1])
     engine.delete(0)
+    engine.checkpoint()
     engine.close()
     index = tmp_path / "hnsw.index"
     manifest = tmp_path / "hnsw.json"
@@ -24,6 +25,7 @@ def test_rebuild(engine, tmp_path, damage):
         other.add([0, 1])
         other.add([1, 0])
         other.delete(0)
+        other.checkpoint()
         other.close()
         for path in [index, manifest]:
             path.write_bytes((tmp_path / "other" / path.name).read_bytes())

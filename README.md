@@ -200,3 +200,10 @@ The HTTP service still requires committed SQL metadata for visibility.
 Back up the entire directory and SQL together with the writer stopped.
 
 Index snapshots are disposable. Before loading, the engine checks a manifest against the index digest, vector fingerprint, mutation sequence, excluded IDs and metric. A missing, damaged or stale snapshot is rebuilt from verified rows.
+
+Snapshots are published after 1,000 mutations by default, on explicit
+`db.checkpoint()`, and on graceful service shutdown. Set `checkpoint_every`
+on VecDB to tune this. Closing the embedded engine alone leaves the log for
+replay. Each checkpoint synchronizes the graph, manifest and deletion state
+before atomically advancing the log generation. A crash between publications
+can cause an index rebuild. Keep all files from the same generation together.
