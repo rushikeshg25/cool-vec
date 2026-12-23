@@ -44,6 +44,15 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.db_path.mkdir(parents=True, exist_ok=True)
         self.dim = dim
 
+        primary = self.db_path / "vectors.bin"
+        if primary.exists() and not (self.db_path / "wal.json").exists():
+            raise ValueError("Missing log commit position. Restore the complete directory")
+        if not primary.exists() and any(
+                p.name in {"wal.json", "segments.json", "embedding.json", "records.db",
+                           "registry.json", "hnsw.index", "hnsw.json"}
+                or p.name.startswith(("deleted", "redo-", "part-"))
+                for p in self.db_path.iterdir()):
+            raise ValueError("Missing primary vector file")
         if grow or (self.db_path / "segments.json").exists():
             self.store = Segments(self.db_path, dim, capacity)
         else:

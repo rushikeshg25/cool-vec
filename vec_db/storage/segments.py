@@ -52,6 +52,11 @@ class Segments:
                                    "files": [part.path.name for part in self.parts[1:]]})
 
     @property
+    def created(self):
+        """Only segment zero establishes a new store."""
+        return self.parts[0].created
+
+    @property
     def capacity(self):
         """Currently provisioned storage across all segments."""
         return self.width * len(self.parts)

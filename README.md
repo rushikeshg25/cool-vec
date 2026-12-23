@@ -199,6 +199,10 @@ can take effect on reopen. Reopen after I/O failures before retrying.
 A caught interrupt closes the handle. Reopen before reading or retrying a write.
 The HTTP service still requires committed SQL metadata for visibility.
 Back up the entire directory and SQL together with the writer stopped.
+Only a newly created primary file can initialize a log. If wal.json is missing,
+restore a complete backup. For a verified pre-log export, read live rows with
+the original release and insert them into a fresh directory. Never initialize
+a log over old rows because that could revive deletions.
 
 Index snapshots are disposable. Before loading, the engine checks a manifest against the index digest, vector fingerprint, mutation sequence, excluded IDs and metric. A missing, damaged or stale snapshot is rebuilt from verified rows.
 
