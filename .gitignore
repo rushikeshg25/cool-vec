@@ -211,3 +211,27 @@ info.md
 
 # Data
 /data/
+# Standalone stores, named collections and compacted generations
+vectors.bin
+part-*.bin
+hnsw.index
+hnsw.index.tmp
+hnsw.json
+hnsw.json.tmp
+wal.json
+wal.json.tmp
+segments.json
+segments.json.tmp
+deleted*.json
+deleted*.json.tmp
+embedding.json
+embedding.json.tmp
+registry.json
+registry.json.tmp
+records.db
+records.db-*
+**/collections/*/*/config.json
+**/collections/*/*/config.json.tmp
+**/collections/*/*/current.json
+**/collections/*/*/current.json.tmp
+!/tests/fixtures/**
