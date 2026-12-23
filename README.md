@@ -379,3 +379,19 @@ adopt_legacy=True)` using the original settings. For a named collection use
 its active data generation. This records the supplied baseline and cannot
 detect prior mix-ups. Never use the flag on an unverified restore or downgrade
 a bound log to an older writer.
+
+### Service dataset pairing
+
+Fresh installations bind an empty SQL schema and a new vector directory at
+startup. The service checks the dataset ID before recovery and reconciliation.
+If either side is missing, restore the matching backup. Never point an
+existing service at an unrelated empty database to reinitialize it.
+
+For a legacy pair, stop writers, verify both backups and adopt the older
+log first if needed. Independently verify the directory and SQL contents
+belong together. Obtain the ID from the verified copy with
+`python -c 'from pathlib import Path; from vec_db.storage.wal import position; print(position(Path("data/wal.json"))[5]["id"])'`.
+With DB_URI configured for that pair, run
+`uv run python -m api.service_store ./data --verified-id <id>` once.
+This also covers an interrupted first initialization with a complete
+vector store and empty service tables. It cannot replace an existing binding.

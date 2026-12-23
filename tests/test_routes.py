@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from api.routers import vec
 from vec_db import Metadata, User
 from vec_db.database import Base
+from vec_db.models import Dataset
 
 
 @pytest.fixture(name="records")
@@ -17,6 +18,7 @@ def sample_records(engine):
     sql = create_engine("sqlite://")
     Base.metadata.create_all(sql)
     with Session(sql) as session:
+        session.add(Dataset(id=1, dataset_id=engine.wal.binding["id"]))
         alice, bob = [User(username=name, hashed_password="fixture") for name in ("a", "b")]
         session.add_all([alice, bob])
         session.flush()
