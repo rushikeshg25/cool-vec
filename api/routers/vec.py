@@ -29,7 +29,7 @@ def reconcile(db, vdb):
             raise RuntimeError("Inconsistent metadata IDs. Check the database and storage path")
         if ids.intersection(vdb.deleted):
             raise RuntimeError("Metadata refers to deleted rows")
-        vdb.uncommitted = set(range(vdb.count)).difference(ids, vdb.deleted)
+        vdb.quarantine(set(range(vdb.count)).difference(ids, vdb.deleted))
 
 
 def recover(db, vdb):
