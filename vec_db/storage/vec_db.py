@@ -26,6 +26,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         capacity: int = 1_000_000,
         space: str = "cosine",
         *, identity=None, checkpoint_every=1000, index_settings=None, grow=False,
+        adopt_legacy=False,
     ):
         """Initialize the VecDB instance."""
         if not isinstance(checkpoint_every, int) or checkpoint_every < 1:
@@ -65,12 +66,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.uncommitted = set()
         self.hnsw = None
         try:
-            self._restore(space, identity)
+            self._restore(space, identity, adopt_legacy)
         except Exception:
             self.close()
             raise
 
-    def _restore(self, space, identity):
+    def _restore(self, space, identity, adopt_legacy):
         bound = (self.db_path / "embedding.json").exists()
         if bound:
             self._check_identity(identity)
@@ -78,7 +79,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.deleted = set(json.loads(markers.read_text("utf8"))) if markers.exists() else set()
         if any(i < 0 or i >= self.count for i in self.deleted):
             raise ValueError("Invalid deletion marker")
-        self.wal = Journal(self.db_path, self.store, self.deleted)
+        self.wal = Journal(self.db_path, self.store, self.deleted, adopt_legacy=adopt_legacy)
         # An apparently empty store may have committed rows awaiting replay.
         if not bound:
             self._check_identity(identity)

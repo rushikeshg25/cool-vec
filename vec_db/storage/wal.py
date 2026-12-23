@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import struct
+from uuid import uuid4
 from zlib import crc32
 
 import numpy as np
@@ -14,21 +15,44 @@ FRAME = struct.Struct("<QqqI")
 CHECK = struct.Struct("<I")
 
 
-class Journal:
+def position(pointer):
+    """Read the checksummed commit position without opening the vector files."""
+    payload, checksum = json.loads(pointer.read_text("utf8"))
+    if crc32(payload.encode()) != checksum:
+        raise ValueError("Invalid log position checksum")
+    return json.loads(payload)
+
+
+def prefix_digest(store, rows, dataset):
+    """Cover ordered primary files up to the checkpoint, excluding later appends."""
+    digest = hashlib.sha256(dataset.encode())
+    for ordinal, part in enumerate(getattr(store, "parts", [store])):
+        if ordinal and not rows:
+            break
+        count = min(rows, part.capacity)
+        digest.update(struct.pack("<Q", ordinal))
+        digest.update(part.path.name.encode())
+        digest.update(part.prefix(count))
+        rows -= count
+    if rows:
+        raise ValueError("Missing checkpoint segments")
+    return digest.hexdigest()
+
+
+class Journal:  # pylint: disable=too-many-instance-attributes
     """Durably record a mutation before materializing its row or tombstone."""
 
-    def __init__(self, directory, store, deleted):
+    def __init__(self, directory, store, deleted, *, adopt_legacy=False):
         self.pointer = directory / "wal.json"
         self.marker_digest = None
+        self.store = store
         if not self.pointer.exists():
             if (not store.created or any(directory.glob("redo-*.log"))
                     or any(directory.glob("deleted-*.json"))):
                 raise ValueError("Missing log commit position")
+            self._bind(0)
             self._publish(0, 0, 0, len(store))
-        payload, checksum = json.loads(self.pointer.read_text("utf8"))
-        if crc32(payload.encode()) != checksum:
-            raise ValueError("Invalid log position checksum")
-        values = json.loads(payload)
+        values = position(self.pointer)
         self.base, self.sequence, self.end, self.rows = values[:4]
         if self.base:
             self.marker_digest = values[4]
@@ -37,10 +61,26 @@ class Journal:
                 raise ValueError("Missing or damaged checkpoint tombstones")
             deleted.update(json.loads(markers.read_text("utf8")))
         self.path = directory / f"redo-{self.base}.log"
+        if len(values) == 5 and adopt_legacy:
+            self.recover(store, deleted)
+            self._bind(self.rows)
+            self._publish(self.base, self.sequence, self.end, self.rows)
+            return
+        if len(values) != 6:
+            raise ValueError("Unbound log. Verify the backup before using adopt_legacy=True")
+        self.binding = values[5]
+        expected = prefix_digest(store, self.binding["rows"], self.binding["id"])
+        if expected != self.binding["digest"]:
+            raise ValueError("Primary files do not match the checkpoint")
         self.recover(store, deleted)
 
+    def _bind(self, rows):
+        dataset = self.binding["id"] if hasattr(self, "binding") else uuid4().hex
+        self.binding = {"id": dataset, "rows": rows,
+                        "digest": prefix_digest(self.store, rows, dataset)}
+
     def _publish(self, base, sequence, end, rows):
-        payload = json.dumps([base, sequence, end, rows, self.marker_digest])
+        payload = json.dumps([base, sequence, end, rows, self.marker_digest, self.binding])
         write_json(self.pointer, [payload, crc32(payload.encode())])
         self.base, self.sequence, self.end, self.rows = base, sequence, end, rows
 
@@ -57,6 +97,7 @@ class Journal:
         markers = directory / f"deleted-{self.sequence}.json"
         write_json(markers, sorted(deleted))
         self.marker_digest = self._digest(markers)
+        self._bind(self.rows)
         self._publish(self.sequence, self.sequence, 0, self.rows)
         self.path = directory / f"redo-{self.base}.log"
         old_log.unlink(missing_ok=True)
