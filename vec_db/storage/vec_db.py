@@ -24,11 +24,20 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         dim: int = 3072,
         capacity: int = 1_000_000,
         space: str = "cosine",
-        *, identity=None, checkpoint_every=1000,
+        *, identity=None, checkpoint_every=1000, index_settings=None,
     ):
         """Initialize the VecDB instance."""
         if not isinstance(checkpoint_every, int) or checkpoint_every < 1:
             raise ValueError("checkpoint_every must be positive")
+        self.index_settings = dict(index_settings or {})
+        if self.index_settings.keys() - {"m", "ef", "ef_construction"}:
+            raise ValueError("Unknown HNSW parameter")
+        for name, value in self.index_settings.items():
+            minimum, maximum = (2, 10000) if name == "m" else (1, 1000000)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"Expected an integer for {name}")
+            if not minimum <= value <= maximum:
+                raise ValueError(f"Invalid HNSW parameter {name}")
         self.checkpoint_every = checkpoint_every
         self.db_path = Path(db_path)
         self.db_path.mkdir(parents=True, exist_ok=True)
@@ -60,10 +69,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if any(i < 0 or i >= self.count for i in self.deleted):
             raise ValueError("Invalid deletion marker")
         self.wal = Journal(self.db_path, self.store, self.deleted)
-        self.hnsw = HNSWIndex(dim=self.dim, capacity=self.store.capacity, space=space)
+        self.hnsw = self._graph(space)
         if self.count and not self._load_index():
             self._rebuild()
             self._save_index()
+
+    def _graph(self, space):
+        return HNSWIndex(self.dim, self.store.capacity, space, **self.index_settings)
 
     def _live_ids(self):
         return set(range(self.count)).difference(self.deleted, self.uncommitted)
@@ -73,6 +85,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         return {"format": 1, "space": self.hnsw.space, "sequence": self.wal.sequence,
                 "rows": self.store.fingerprint(), "index": digest,
+                "settings": self.index_settings,
                 "excluded": sorted(self.deleted | self.uncommitted)}
 
     def _load_index(self):
@@ -87,7 +100,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             return False
 
     def _rebuild(self):
-        graph = HNSWIndex(dim=self.dim, capacity=self.store.capacity, space=self.hnsw.space)
+        graph = self._graph(self.hnsw.space)
         for idx in sorted(self._live_ids()):
             graph.add(self.store.get(idx), idx)
         self.hnsw = graph
