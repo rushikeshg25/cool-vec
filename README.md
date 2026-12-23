@@ -239,6 +239,8 @@ existing schema, back up the database, stop writers and run
 `uv run python -m vec_db.index_metadata` during a maintenance window. It locks
 writes, checks for duplicate IDs and creates the unique ID and owner lookup
 indexes in a transaction. A duplicate aborts the upgrade without deleting rows.
+Existing indexes must match the required uniqueness, key order and full
+table coverage. Repair any conflicting definition offline before retrying.
 Resolve ownership against the backup before retrying. Fresh schemas include both
 indexes. The destructive `make migrate` target is unrelated.
 
