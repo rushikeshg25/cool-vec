@@ -14,6 +14,8 @@ dependencies = [
     "python-jose[cryptography]>=3.3.0",
     "passlib>=1.7.4",
     "python-multipart>=0.0.22",
+    "numpy>=2,<3",
+    "hnswlib==0.8.0",
 ]
 
 [project.scripts]
@@ -29,3 +31,7 @@ init = "python -c 'from vec_db import init_db; init_db(); print(\"DB initialized
 dev = [
     "pylint>=4.0.5",
 ]
+
+# Wheels move between runners and deployment hosts with different CPUs.
+[tool.uv.extra-build-variables]
+hnswlib = { HNSWLIB_NO_NATIVE = "1" }
