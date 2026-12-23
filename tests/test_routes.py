@@ -95,3 +95,23 @@ def test_reconciliation(records):
     records.store.add([1, 1])
     vec.reconcile(records.db, records.store)
     assert {m["id"] for m in records.store.search([1, 1])} == {0, 1, 2}
+
+
+def test_query(records):
+    """Filter before top-k and never embed a supplied vector."""
+    args = (records.user, records.db, records.store,
+            SimpleNamespace(embed_text=lambda _text: [1, 0]))
+    request = vec.SearchRequest
+    assert vec.query_vectors(request(vector=[1, 0], ids=[1, 2], k=1, fields=["text"]),
+                             *args) == [{"text": "2"}]
+    assert vec.query_vectors(request(text="x", max_distance=0, fields=["id"]),
+                             *args) == [{"id": 0}]
+    for prefix in ("1", "%", "absent"):
+        assert vec.query_vectors(request(text="x", text_prefix=prefix), *args) == []
+    with pytest.raises(ValueError):
+        request(text="x", vector=[1, 0])
+    with pytest.raises(HTTPException):
+        vec.query_vectors(request(vector=[0]), *args)
+    vec.remove_vector(0, *args[:3])
+    assert vec.query_vectors(request(text="x", ids=[0]), *args) == []
+    assert records.store.count == 3
