@@ -18,7 +18,10 @@ jobs:
         run: uv python install 3.12
 
       - name: Install dependencies
-        run: uv sync --all-groups
+        run: uv sync --frozen --all-groups
+
+      - name: Run isolated tests
+        run: make test
 
       - name: Analysing the code with pylint
-        run: uv run pylint $(git ls-files '*.py')
+        run: uv run --frozen pylint $(git ls-files '*.py')

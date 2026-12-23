@@ -18,7 +18,7 @@ install:
 
 # Run storage tests
 test:
-	uv run python3 /tmp/test_vec_store.py && uv run python3 /tmp/test_vecdb.py
+	uv run --frozen python -m pytest
 
 # Delete vector data (vectors.bin + hnsw.index)
 clean:
