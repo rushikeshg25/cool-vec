@@ -78,6 +78,7 @@ def test_insert_failure(records, monkeypatch, stage):
     if stage == "graph":
         monkeypatch.setattr(store.hnsw, "add", fail)
     elif stage == "snapshot":
+        store.checkpoint_every = 1
         monkeypatch.setattr(store.hnsw, "save", fail)
     else:
         monkeypatch.setattr(session, "commit", fail)

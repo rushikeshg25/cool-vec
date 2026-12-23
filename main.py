@@ -27,6 +27,7 @@ async def lifespan(_app: FastAPI):
         with db.SessionFactory() as session:  # pylint: disable=not-callable
             vec.reconcile(session, vec_db)
         yield
+        vec_db.checkpoint()
     finally:
         vec_db.close()
 

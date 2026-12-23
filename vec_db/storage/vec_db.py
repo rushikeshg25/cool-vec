@@ -24,9 +24,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         dim: int = 3072,
         capacity: int = 1_000_000,
         space: str = "cosine",
-        *, identity=None,
+        *, identity=None, checkpoint_every=1000,
     ):
         """Initialize the VecDB instance."""
+        if not isinstance(checkpoint_every, int) or checkpoint_every < 1:
+            raise ValueError("checkpoint_every must be positive")
+        self.checkpoint_every = checkpoint_every
         self.db_path = Path(db_path)
         self.db_path.mkdir(parents=True, exist_ok=True)
         self.dim = dim
@@ -136,7 +139,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             except Exception:
                 self._rebuild()
                 raise
-        self._save_index()
+        self._maybe_checkpoint()
         return idx
 
     @serialized
@@ -150,7 +153,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             raise
         self.deleted.add(idx)
         self._rebuild()
-        self._save_index()
+        self._maybe_checkpoint()
 
     @serialized
     def get(self, idx: int) -> np.ndarray:
@@ -196,10 +199,26 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
                       and i not in self.deleted and i not in self.uncommitted)
         return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size)
 
+    def _maybe_checkpoint(self):
+        if self.wal.sequence - self.wal.base >= self.checkpoint_every:
+            self.checkpoint()
+
+    @serialized
+    def checkpoint(self):
+        """Publish the complete graph before rotating recovery files."""
+        self._save_index()
+        try:
+            self.wal.checkpoint(self.deleted)
+        except Exception:
+            self.close()
+            raise
+
     def _save_index(self):
         """Save the HNSW index to disk."""
         temp = self.db_path / "hnsw.index.tmp"
         self.hnsw.save(temp)
+        if temp.stat().st_size != self.hnsw.index.index_file_size():
+            raise OSError("Incomplete graph snapshot")
         with temp.open("rb") as stream:
             os.fsync(stream.fileno())
         manifest = self._manifest(temp)

@@ -1,4 +1,5 @@
 """Single-writer redo log. Only the atomically published prefix is committed."""
+import hashlib
 import json
 import os
 import struct
@@ -18,21 +19,47 @@ class Journal:
 
     def __init__(self, directory, store, deleted):
         self.pointer = directory / "wal.json"
+        self.marker_digest = None
         if not self.pointer.exists():
-            if any(directory.glob("redo-*.log")):
+            if any(directory.glob("redo-*.log")) or any(directory.glob("deleted-*.json")):
                 raise ValueError("Missing log commit position")
             self._publish(0, 0, 0, len(store))
         payload, checksum = json.loads(self.pointer.read_text("utf8"))
         if crc32(payload.encode()) != checksum:
             raise ValueError("Invalid log position checksum")
-        self.base, self.sequence, self.end, self.rows = json.loads(payload)
+        values = json.loads(payload)
+        self.base, self.sequence, self.end, self.rows = values[:4]
+        if self.base:
+            self.marker_digest = values[4]
+            markers = directory / f"deleted-{self.base}.json"
+            if not markers.exists() or self._digest(markers) != self.marker_digest:
+                raise ValueError("Missing or damaged checkpoint tombstones")
+            deleted.update(json.loads(markers.read_text("utf8")))
         self.path = directory / f"redo-{self.base}.log"
         self.recover(store, deleted)
 
     def _publish(self, base, sequence, end, rows):
-        payload = json.dumps([base, sequence, end, rows])
+        payload = json.dumps([base, sequence, end, rows, self.marker_digest])
         write_json(self.pointer, [payload, crc32(payload.encode())])
         self.base, self.sequence, self.end, self.rows = base, sequence, end, rows
+
+    @staticmethod
+    def _digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def checkpoint(self, deleted):
+        """Rotate only after the snapshot and tombstones are durable."""
+        if self.base == self.sequence:
+            return
+        old_base, old_log = self.base, self.path
+        directory = self.pointer.parent
+        markers = directory / f"deleted-{self.sequence}.json"
+        write_json(markers, sorted(deleted))
+        self.marker_digest = self._digest(markers)
+        self._publish(self.sequence, self.sequence, 0, self.rows)
+        self.path = directory / f"redo-{self.base}.log"
+        old_log.unlink(missing_ok=True)
+        (directory / f"deleted-{old_base}.json").unlink(missing_ok=True)
 
     def append(self, slot, retired, vector):
         """Commit an insert, delete or copy-on-write replacement."""
