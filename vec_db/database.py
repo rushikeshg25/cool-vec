@@ -35,6 +35,8 @@ class Database:
     def get_session(self):
         """Return a new database session."""
         session_factory = self.SessionFactory
-        return session_factory()  # pylint: disable=not-callable
+        # Closing the request session rolls back any uncommitted transaction.
+        with session_factory() as session:  # pylint: disable=not-callable
+            yield session
 
 db = Database()
