@@ -1,5 +1,7 @@
 """Database connection and session management."""
 import os
+from dotenv import load_dotenv
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
@@ -15,10 +17,14 @@ class Database:
     def __new__(cls):
         if not cls._instance:
             cls._instance = super().__new__(cls)
+            load_dotenv(".env", override=False)
             uri = os.getenv("DB_URI")
             if not uri:
                 raise ValueError("DB_URI not set")
-            cls._instance.engine = create_engine(uri)
+            try:
+                cls._instance.engine = create_engine(uri)
+            except (ArgumentError, ValueError):
+                raise ValueError("Invalid DB_URI configuration") from None
             cls._instance.SessionFactory = sessionmaker(bind=cls._instance.engine)
         return cls._instance
 
