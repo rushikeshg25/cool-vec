@@ -17,9 +17,9 @@ VERSION = 2
 HEADER_SIZE = 40  # 36 bytes of fields and a CRC32
 DTYPE_FLOAT32 = 0
 
-def validate_vector(vec, dim, cosine=False):
+def validate_vector(vec, dim, cosine=False, *, snapshot=False):
     """Return a finite float32 vector safe for native distance calculations."""
-    arr = np.asarray(vec, dtype=np.float32)
+    arr = np.asarray(vec, dtype=np.float32, order="C", copy=True if snapshot else None)
     if arr.shape != (dim,) or not np.isfinite(arr).all():
         raise ValueError(f"Expected {dim} finite components")
     # A quarter of float32 maximum leaves headroom for squared L2 differences.
