@@ -17,6 +17,8 @@ class VecAddRequest(BaseModel):
 
 def get_vec_db(request: Request) -> VecDB:
     """Dependency to get the VecDB instance from app state."""
+    if request.app.state.vec_db.closed:
+        raise HTTPException(status_code=503, detail="Vector store unavailable")
     return request.app.state.vec_db
 
 def get_embedder(request: Request):
@@ -41,7 +43,8 @@ def recover(db, vdb):
     """Resolve ambiguous commits by reading SQL again, or fail closed."""
     try:
         db.rollback()
-        reconcile(db, vdb)
+        if not vdb.closed:
+            reconcile(db, vdb)
     except Exception:
         vdb.close()
         raise
