@@ -123,7 +123,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     def _append(self, vec, retired):
         if self.count >= self.store.capacity:
             raise RuntimeError("Vector store is full")
-        vec = validate_vector(vec, self.dim, self.hnsw.space == "cosine").copy()
+        vec = validate_vector(vec, self.dim, self.hnsw.space == "cosine", snapshot=True)
         try:
             self.wal.append(self.count, retired, vec)
             idx = self.store.add(vec)

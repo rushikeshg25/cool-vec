@@ -29,16 +29,16 @@ class HNSWIndex:
 
     def add(self, vec: np.ndarray, idx: int):
         """Add a single vector with its associated index to the HNSW index."""
-        v = np.array(vec, dtype=np.float32).reshape(1, -1)
+        v = np.ascontiguousarray(vec, dtype=np.float32).reshape(1, -1)
         self.index.add_items(v, np.array([idx]))
 
     def add_batch(self, vecs: np.ndarray, ids: np.ndarray):
         """Add a batch of vectors and their indices to the HNSW index."""
-        self.index.add_items(vecs.astype(np.float32), ids)
+        self.index.add_items(np.ascontiguousarray(vecs, dtype=np.float32), ids)
 
     def search(self, query_vec: np.ndarray, k: int = 5) -> Tuple[np.ndarray, np.ndarray]:
         """Perform a nearest-neighbor search for a query vector."""
-        q = np.array(query_vec, dtype=np.float32).reshape(1, -1)
+        q = np.ascontiguousarray(query_vec, dtype=np.float32).reshape(1, -1)
         ids, distances = self.index.knn_query(q, k=min(k, self.index.get_current_count()))
         return ids[0], distances[0]
 
