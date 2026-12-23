@@ -304,3 +304,14 @@ files are preallocated on Linux before the versioned manifest and log commit.
 Choose a segment size that fits the available disk. Reopen automatically
 detects segmented stores. The graph grows in memory. Back up the manifest,
 all segments and recovery files together. Fixed capacity remains the default.
+
+### Reclaim deleted slots
+
+Close the named collection and call `catalog.compact("notes")`. This requires
+temporary space for a second generation. It copies live rows in bounded groups,
+rebuilds the index and mapping, checks the new generation, publishes its pointer
+and retires the old files. Public IDs, reserved keys, ownership and live metadata
+survive the move. The return value reports allocated bytes before and after.
+An interruption around publication can leave an unused generation on disk.
+Keep the collection directory private. Do not run this on service storage
+or on a raw VecDB directory.

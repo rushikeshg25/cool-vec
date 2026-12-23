@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 from .storage import VecDB
 from .records import Collection
+from .compaction import compact, current, generation_lock
 from .storage.files import publish, write_json
 
 
@@ -47,6 +48,11 @@ class Catalog:
         """Use the stored schema without guessing parameters from the caller."""
         path = self.directory / component(name)
         config = json.loads((path / "config.json").read_text("utf8"))
-        if not (path / "data" / "vectors.bin").is_file():
-            raise ValueError("Missing collection data")
-        return Collection(path / "data", config)
+        with generation_lock(path):
+            return Collection(current(path), config)
+
+    def compact(self, name):
+        """Compact a closed collection under exclusive generation ownership."""
+        path = self.directory / component(name)
+        config = json.loads((path / "config.json").read_text("utf8"))
+        return compact(path, config)
