@@ -8,7 +8,7 @@ from pathlib import Path
 def run_app(directory, **settings):
     """Import the service without inheriting database credentials."""
     env = {"PYTHONPATH": str(Path(__file__).resolve().parents[1]),
-           "SECRET_KEY": os.environ["SECRET_KEY"], **settings}
+           "EMBEDDING_PROVIDER": "demo", "SECRET_KEY": os.environ["SECRET_KEY"], **settings}
     return subprocess.run(
         [sys.executable, "-c", "import main; from vec_db import db; print(db.engine.url)"],
         cwd=directory, env=env, capture_output=True, text=True, check=False,

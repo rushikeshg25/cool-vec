@@ -16,12 +16,13 @@ from .vec_store import VecStore, serialized, validate_vector
 class VecDB:  # pylint: disable=too-many-instance-attributes
     """High-level orchestrator: embedder + VecStore + HNSW index."""
 
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments
         self,
         db_path: str,
         dim: int = 3072,
         capacity: int = 1_000_000,
         space: str = "cosine",
+        *, identity=None,
     ):
         """Initialize the VecDB instance."""
         self.db_path = Path(db_path)
@@ -40,6 +41,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.closed = False
 
         self.uncommitted = set()
+        try:
+            self._check_identity(identity)
+        except Exception:
+            self.close()
+            raise
+
         markers = self.db_path / "deleted.json"
         self.deleted = set(json.loads(markers.read_text("utf8"))) if markers.exists() else set()
         if any(i < 0 or i >= self.count for i in self.deleted):
@@ -53,6 +60,16 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             if len(self.hnsw) > self.count:
                 self.close()
                 raise ValueError("Index ahead of vector count; inspect before appending")
+
+    def _check_identity(self, identity):
+        path = self.db_path / "embedding.json"
+        if path.exists():
+            if json.loads(path.read_text("utf8")) != identity:
+                raise ValueError("Embedding identity mismatch")
+        elif identity is not None:
+            if self.count or identity["dimension"] != self.dim:
+                raise ValueError("Unknown or incompatible embedding identity")
+            write_json(path, identity)
 
     @serialized
     def add(self, vec: List[float]) -> int:

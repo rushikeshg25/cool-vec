@@ -7,19 +7,29 @@ from typing import List, Optional
 
 from google import genai
 
-class EmbeddingProvider(ABC):  # pylint: disable=too-few-public-methods
+class EmbeddingProvider(ABC):
     """Base class for all embedding providers."""
+
+    @property
+    @abstractmethod
+    def identity(self):
+        """Return the non-secret, stable vector space description."""
 
     @abstractmethod
     def embed_text(self, text: str) -> List[float]:
         """Embeds a single piece of text into a vector."""
 
-class SimpleWordEmbedder(EmbeddingProvider):  # pylint: disable=too-few-public-methods
+class SimpleWordEmbedder(EmbeddingProvider):
     """A simple, deterministic embedding provider that generates vectors from text hashes."""
 
     def __init__(self, dimension: int = 64):
         """Initialize the simple embedder with a specific dimension."""
         self.dimension = dimension
+
+    @property
+    def identity(self):
+        return {"provider": "demo", "model": "sha256-random-v1",
+                "dimension": self.dimension, "normalization": "none"}
 
     def _get_deterministic_vector(self, text: str) -> List[float]:
         """Generate a deterministic pseudo-random vector based on text hash."""
@@ -34,7 +44,7 @@ class SimpleWordEmbedder(EmbeddingProvider):  # pylint: disable=too-few-public-m
             return [0.0] * self.dimension
         return self._get_deterministic_vector(text)
 
-class GeminiEmbeddingProvider(EmbeddingProvider):  # pylint: disable=too-few-public-methods
+class GeminiEmbeddingProvider(EmbeddingProvider):
     """Embedding provider using Google's Gemini API via google-genai SDK."""
 
     def __init__(self, model: str = "gemini-embedding-001", api_key: Optional[str] = None):
@@ -46,6 +56,11 @@ class GeminiEmbeddingProvider(EmbeddingProvider):  # pylint: disable=too-few-pub
 
         self.client = genai.Client(api_key=api_key)
 
+    @property
+    def identity(self):
+        return {"provider": "gemini", "model": self.model,
+                "dimension": 3072, "normalization": "provider"}
+
     def embed_text(self, text: str) -> List[float]:
         """Embed text using Gemini API."""
         if not text:
@@ -56,3 +71,12 @@ class GeminiEmbeddingProvider(EmbeddingProvider):  # pylint: disable=too-few-pub
             contents=text,
         )
         return list(result.embeddings[0].values)
+
+def configured_embedder():
+    """Select the demo fixture only by explicit opt-in."""
+    provider = os.getenv("EMBEDDING_PROVIDER", "gemini")
+    if provider == "demo":
+        return SimpleWordEmbedder(dimension=3072)
+    if provider == "gemini":
+        return GeminiEmbeddingProvider()
+    raise ValueError("EMBEDDING_PROVIDER must be gemini or demo")
