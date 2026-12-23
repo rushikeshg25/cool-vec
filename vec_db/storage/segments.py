@@ -9,7 +9,7 @@ from uuid import uuid4
 import numpy as np
 
 from .files import write_json
-from .vec_store import VecStore
+from .vec_store import VecStore, check_index
 
 
 class Segments:
@@ -100,17 +100,17 @@ class Segments:
 
     def get(self, idx):
         """Look up one global row."""
-        if not 0 <= idx < len(self):
-            raise IndexError(idx)
+        check_index(idx, len(self))
         segment, local = divmod(idx, self.width)
         return self.parts[segment].get(local)
 
     def get_batch(self, ids):
         """Group reads by segment and restore the original ordering."""
         groups = {}
+        ids = list(ids)
+        count = len(self)
         for pos, idx in enumerate(ids):
-            if not 0 <= idx < len(self):
-                raise IndexError(idx)
+            check_index(idx, count)
             segment, local = divmod(idx, self.width)
             groups.setdefault(segment, []).append((pos, local))
         rows = np.empty((len(ids), self.dim), dtype=np.float32)

@@ -56,18 +56,23 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.uncommitted = set()
         self.hnsw = None
         try:
-            self._check_identity(identity)
-            self._restore(space)
+            self._restore(space, identity)
         except Exception:
             self.close()
             raise
 
-    def _restore(self, space):
+    def _restore(self, space, identity):
+        bound = (self.db_path / "embedding.json").exists()
+        if bound:
+            self._check_identity(identity)
         markers = self.db_path / "deleted.json"
         self.deleted = set(json.loads(markers.read_text("utf8"))) if markers.exists() else set()
         if any(i < 0 or i >= self.count for i in self.deleted):
             raise ValueError("Invalid deletion marker")
         self.wal = Journal(self.db_path, self.store, self.deleted)
+        # An apparently empty store may have committed rows awaiting replay.
+        if not bound:
+            self._check_identity(identity)
         self.hnsw = self._graph(space)
         if self.count and not self._load_index():
             self._rebuild()
@@ -99,10 +104,15 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             return False
 
     def _rebuild(self):
-        graph = self._graph(self.hnsw.space)
-        for idx in sorted(self._live_ids()):
-            graph.add(self.store.get(idx), idx)
-        self.hnsw = graph
+        try:
+            graph = self._graph(self.hnsw.space)
+            for idx in sorted(self._live_ids()):
+                graph.add(self.store.get(idx), idx)
+            self.hnsw = graph
+        except Exception:
+            # The old graph may still expose retired or uncommitted labels.
+            self.close()
+            raise
 
     @serialized
     def quarantine(self, ids):
@@ -215,6 +225,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     @serialized
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve a batch of vectors by their indices."""
+        ids = list(ids)
         if self.deleted.intersection(ids) or self.uncommitted.intersection(ids):
             raise IndexError("Vector deleted")
         return self.store.get_batch(ids)
