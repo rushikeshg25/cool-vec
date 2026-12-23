@@ -29,3 +29,10 @@ class Metadata(Base):  # pylint: disable=too-few-public-methods
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="metadata_entries")
+
+
+class Dataset(Base):  # pylint: disable=too-few-public-methods
+    """One database-wide binding, including when there are no records."""
+    __tablename__ = "vector_dataset"
+    id = Column(Integer, primary_key=True)
+    dataset_id = Column(String(32), nullable=False)
