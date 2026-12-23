@@ -39,6 +39,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.lock = self.store.lock
         self.closed = False
 
+        self.uncommitted = set()
         markers = self.db_path / "deleted.json"
         self.deleted = set(json.loads(markers.read_text("utf8"))) if markers.exists() else set()
         if any(i < 0 or i >= self.count for i in self.deleted):
@@ -72,14 +73,14 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     @serialized
     def get(self, idx: int) -> np.ndarray:
         """Retrieve a vector by its index."""
-        if idx in self.deleted:
+        if idx in self.deleted or idx in self.uncommitted:
             raise IndexError("Vector deleted")
         return self.store.get(idx)
 
     @serialized
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve a batch of vectors by their indices."""
-        if self.deleted.intersection(ids):
+        if self.deleted.intersection(ids) or self.uncommitted.intersection(ids):
             raise IndexError("Vector deleted")
         return self.store.get_batch(ids)
 
@@ -88,7 +89,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         """Search for the k nearest neighbors of a query vector."""
         if not isinstance(k, int) or k < 1:
             raise ValueError("k must be positive")
-        if self.deleted:
+        if self.deleted or self.uncommitted:
             return self.exact(query_vec, k)
         space = self.hnsw.space
         query = validate_vector(query_vec, self.dim, space == "cosine")
@@ -111,7 +112,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             metric = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
                       "ip": DistanceMetric.DOT_PRODUCT}[self.hnsw.space]
         ids = range(self.count) if eligible is None else eligible
-        candidates = (i for i in ids if i != exclude and i not in self.deleted)
+        candidates = (i for i in ids if i != exclude
+                      and i not in self.deleted and i not in self.uncommitted)
         return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size)
 
     def _save_index(self):

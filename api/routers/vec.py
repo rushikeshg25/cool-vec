@@ -20,6 +20,28 @@ def get_embedder(request: Request):
     """Dependency to get the embedder instance from app state."""
     return request.app.state.embedder
 
+def reconcile(db, vdb):
+    """SQL is the visibility authority for a service-owned data directory."""
+    with vdb.lock:
+        committed = [row.vec_id for row in db.query(Metadata.vec_id)]
+        ids = set(committed)
+        if len(ids) != len(committed) or any(i < 0 or i >= vdb.count for i in ids):
+            raise RuntimeError("Inconsistent metadata IDs. Check the database and storage path")
+        if ids.intersection(vdb.deleted):
+            raise RuntimeError("Metadata refers to deleted rows")
+        vdb.uncommitted = set(range(vdb.count)).difference(ids, vdb.deleted)
+
+
+def recover(db, vdb):
+    """Resolve ambiguous commits by reading SQL again, or fail closed."""
+    try:
+        db.rollback()
+        reconcile(db, vdb)
+    except Exception:
+        vdb.close()
+        raise
+
+
 @router.post("/add")
 def add_vector(
     req: VecAddRequest,
@@ -30,14 +52,16 @@ def add_vector(
 ):
     """Embed and add a new vector."""
     vec = embedder.embed_text(req.text)
-    try:
-        vec_id = vdb.add(vec)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Invalid embedding") from exc
-
-    metadata = Metadata(user_id=current_user.id, vec_id=vec_id, text=req.text)
-    db.add(metadata)
-    db.commit()
+    with vdb.lock:
+        try:
+            vec_id = vdb.add(vec)
+            db.add(Metadata(user_id=current_user.id, vec_id=vec_id, text=req.text))
+            db.commit()
+        except Exception as exc:
+            recover(db, vdb)
+            if isinstance(exc, ValueError):
+                raise HTTPException(status_code=422, detail="Invalid embedding") from exc
+            raise
 
     return {"id": vec_id, "message": "Vector added successfully"}
 
@@ -61,9 +85,13 @@ def remove_vector(
             vdb.get(vec_id)
         except IndexError as exc:
             raise HTTPException(status_code=404, detail="Vector not found") from exc
-        db.delete(meta)
-        db.commit()
-        vdb.delete(vec_id)
+        try:
+            db.delete(meta)
+            db.commit()
+            vdb.delete(vec_id)
+        except Exception:
+            recover(db, vdb)
+            raise
     return {"message": "Vector deleted successfully"}
 
 def owned(db, user_id, *ids):
