@@ -66,11 +66,13 @@ Start from the project root. Exported variables override settings in the local `
 ```env
 DB_URI=postgresql://user:password@localhost:5432/mydb
 GOOGLE_API_KEY=your_google_api_key
-SECRET_KEY=your_jwt_secret_key
+SECRET_KEY=
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 VEC_DB_PATH=./data
 ```
+
+Set `SECRET_KEY` to a private random value generated with `python -c "import secrets; print(secrets.token_hex(32))"`. The service requires at least 32 bytes. Tokens expire after 30 minutes by default.
 
 ### Initialization
 
