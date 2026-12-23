@@ -236,3 +236,20 @@ writes, checks for duplicate IDs and creates the unique ID and owner lookup
 indexes in a transaction. A duplicate aborts the upgrade without deleting rows.
 Resolve ownership against the backup before retrying. Fresh schemas include both
 indexes. The destructive `make migrate` target is unrelated.
+
+### Embedded use
+
+From the checkout with Python 3.12+, NumPy 2 and hnswlib 0.8.0 installed,
+run this with no web server, SQL configuration or provider credentials.
+
+```python
+from vec_db import VecDB
+
+with VecDB("local", dim=2, capacity=8) as store:
+    store.add([0, 1])
+with VecDB("local", dim=2, capacity=8) as store:
+    print(store.search([0, 1]))
+```
+
+The context manager releases the writer lock on exit. Use a separate directory
+for FastAPI. The service loads SQL and embedding integrations on demand.

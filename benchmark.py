@@ -11,9 +11,8 @@ from time import perf_counter
 
 import numpy as np
 
-os.environ.setdefault("DB_URI", "sqlite://")
-from vec_db import VecDB  # pylint: disable=wrong-import-position
-from vec_db.storage.wal import FRAME, CHECK  # pylint: disable=wrong-import-position
+from vec_db import VecDB
+from vec_db.storage.wal import FRAME, CHECK
 
 
 def measure_search(db, queries, args):
