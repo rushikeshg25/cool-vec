@@ -7,14 +7,14 @@ from typing import List, Optional
 
 from google import genai
 
-class EmbeddingProvider(ABC):
+class EmbeddingProvider(ABC):  # pylint: disable=too-few-public-methods
     """Base class for all embedding providers."""
 
     @abstractmethod
     def embed_text(self, text: str) -> List[float]:
         """Embeds a single piece of text into a vector."""
 
-class SimpleWordEmbedder(EmbeddingProvider):
+class SimpleWordEmbedder(EmbeddingProvider):  # pylint: disable=too-few-public-methods
     """A simple, deterministic embedding provider that generates vectors from text hashes."""
 
     def __init__(self, dimension: int = 64):
@@ -34,7 +34,7 @@ class SimpleWordEmbedder(EmbeddingProvider):
             return [0.0] * self.dimension
         return self._get_deterministic_vector(text)
 
-class GeminiEmbeddingProvider(EmbeddingProvider):
+class GeminiEmbeddingProvider(EmbeddingProvider):  # pylint: disable=too-few-public-methods
     """Embedding provider using Google's Gemini API via google-genai SDK."""
 
     def __init__(self, model: str = "gemini-embedding-001", api_key: Optional[str] = None):

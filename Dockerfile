@@ -66,6 +66,9 @@ RUN mkdir -p /app/data && chown app:app /app/data
 # Switch to non-root user
 USER app
 
+# Exercise the native extension in the final runtime without external services.
+RUN DB_URI=sqlite:// python -c "from vec_db.storage import VecDB; import tempfile; d = tempfile.TemporaryDirectory(); db = VecDB(d.name, 2, 4); db.add([1, 0]); assert db.search([1, 0])[0]['id'] == 0; db.close()"
+
 # Expose the FastAPI port
 EXPOSE 8000
 

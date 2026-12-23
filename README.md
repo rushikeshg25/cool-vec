@@ -44,7 +44,7 @@ Starting at offset 36, vectors are stored contiguously without padding. The byte
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.12+, uv and a C++ compiler with Python development headers for hnswlib
 - PostgreSQL
 - Google API Key (optional, for Gemini embeddings)
 
@@ -52,8 +52,8 @@ Starting at offset 36, vectors are stored contiguously without padding. The byte
 
 ```bash
 # Clone the repository
-git clone <repository-url>
-cd vec-db-v0
+git clone https://github.com/rushikeshg25/cool-vec.git
+cd cool-vec
 
 # Install dependencies
 make install

@@ -5,7 +5,7 @@ from sqlalchemy.orm import relationship
 from .database import Base
 from .types import DistanceMetric
 
-class User(Base):
+class User(Base):  # pylint: disable=too-few-public-methods
     """User model for authentication and preferences."""
     __tablename__ = "users"
     id = Column(Integer, primary_key=True)
@@ -15,7 +15,7 @@ class User(Base):
 
     metadata_entries = relationship("Metadata", back_populates="user", cascade="all, delete-orphan")
 
-class Metadata(Base):
+class Metadata(Base):  # pylint: disable=too-few-public-methods
     """Metadata model to store text associated with vectors."""
     __tablename__ = "metadata"
     id = Column(Integer, primary_key=True)
