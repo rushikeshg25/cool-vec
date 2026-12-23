@@ -1,5 +1,6 @@
 """Low-level binary vector storage using memory-mapped files."""
 import fcntl
+import hashlib
 from functools import wraps
 import threading
 import mmap
@@ -120,6 +121,13 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
 
     def _crc_offset(self, idx):
         return HEADER_SIZE + self.capacity * self.bytes_per_vec + idx * 4
+
+    @serialized
+    def fingerprint(self):
+        """Identify the published header and verified row checksums."""
+        digest = hashlib.sha256(self._mm[:HEADER_SIZE])
+        digest.update(self._mm[self._crc_offset(0):self._crc_offset(self.n_vecs)])
+        return digest.hexdigest()
 
     def _file_size(self):
         return self._crc_offset(self.capacity)

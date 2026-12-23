@@ -198,3 +198,5 @@ frames or primary data require operator recovery. A failed write after publicati
 can take effect on reopen. Reopen after I/O failures before retrying.
 The HTTP service still requires committed SQL metadata for visibility.
 Back up the entire directory and SQL together with the writer stopped.
+
+Index snapshots are disposable. Before loading, the engine checks a manifest against the index digest, vector fingerprint, mutation sequence, excluded IDs and metric. A missing, damaged or stale snapshot is rebuilt from verified rows.

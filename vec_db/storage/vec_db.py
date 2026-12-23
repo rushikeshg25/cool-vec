@@ -1,4 +1,5 @@
 """High-level Vector database orchestrator."""
+import hashlib
 import json
 import math
 import os
@@ -9,7 +10,7 @@ import numpy as np
 
 from ..types import DistanceMetric
 from .wal import Journal
-from .files import write_json
+from .files import publish, write_json
 from .exact import top_k
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
@@ -42,29 +43,58 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.closed = False
 
         self.uncommitted = set()
+        self.hnsw = None
         try:
             self._check_identity(identity)
+            self._restore(space)
         except Exception:
             self.close()
             raise
 
+    def _restore(self, space):
         markers = self.db_path / "deleted.json"
         self.deleted = set(json.loads(markers.read_text("utf8"))) if markers.exists() else set()
         if any(i < 0 or i >= self.count for i in self.deleted):
             raise ValueError("Invalid deletion marker")
-
         self.wal = Journal(self.db_path, self.store, self.deleted)
-        # HNSW index
-        self.hnsw = HNSWIndex(dim=dim, capacity=capacity, space=space)
-        index_path = str(self.db_path / "hnsw.index")
-        if os.path.exists(index_path):
-            self.hnsw.load(index_path)
-            if len(self.hnsw) > self.count:
-                self.close()
-                raise ValueError("Index ahead of vector count; inspect before appending")
+        self.hnsw = HNSWIndex(dim=self.dim, capacity=self.store.capacity, space=space)
+        if self.count and not self._load_index():
+            self._rebuild()
+            self._save_index()
 
-        for idx in range(len(self.hnsw), self.count):
-            self.hnsw.add(self.store.get(idx), idx)
+    def _live_ids(self):
+        return set(range(self.count)).difference(self.deleted, self.uncommitted)
+
+    def _manifest(self, path):
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        return {"format": 1, "space": self.hnsw.space, "sequence": self.wal.sequence,
+                "rows": self.store.fingerprint(), "index": digest,
+                "excluded": sorted(self.deleted | self.uncommitted)}
+
+    def _load_index(self):
+        path = self.db_path / "hnsw.index"
+        try:
+            manifest = json.loads((self.db_path / "hnsw.json").read_text("utf8"))
+            if manifest != self._manifest(path):
+                return False
+            self.hnsw.load(path)
+            return set(self.hnsw.index.get_ids_list()) == self._live_ids()
+        except (OSError, ValueError, RuntimeError):
+            return False
+
+    def _rebuild(self):
+        graph = HNSWIndex(dim=self.dim, capacity=self.store.capacity, space=self.hnsw.space)
+        for idx in sorted(self._live_ids()):
+            graph.add(self.store.get(idx), idx)
+        self.hnsw = graph
+
+    @serialized
+    def quarantine(self, ids):
+        """Remove SQL-uncommitted labels before serving requests."""
+        if ids != self.uncommitted:
+            self.uncommitted = ids
+            self._rebuild()
 
     def _check_identity(self, identity):
         path = self.db_path / "embedding.json"
@@ -99,7 +129,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             raise
         if retired >= 0:
             self.deleted.add(retired)
-        self.hnsw.add(vec, idx)
+            self._rebuild()
+        else:
+            try:
+                self.hnsw.add(vec, idx)
+            except Exception:
+                self._rebuild()
+                raise
         self._save_index()
         return idx
 
@@ -113,6 +149,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             self.close()
             raise
         self.deleted.add(idx)
+        self._rebuild()
+        self._save_index()
 
     @serialized
     def get(self, idx: int) -> np.ndarray:
@@ -133,8 +171,6 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         """Search for the k nearest neighbors of a query vector."""
         if not isinstance(k, int) or k < 1:
             raise ValueError("k must be positive")
-        if self.deleted or self.uncommitted:
-            return self.exact(query_vec, k)
         space = self.hnsw.space
         query = validate_vector(query_vec, self.dim, space == "cosine")
         ids, distances = self.hnsw.search(query, k=k)
@@ -162,7 +198,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
 
     def _save_index(self):
         """Save the HNSW index to disk."""
-        self.hnsw.save(str(self.db_path / "hnsw.index"))
+        temp = self.db_path / "hnsw.index.tmp"
+        self.hnsw.save(temp)
+        with temp.open("rb") as stream:
+            os.fsync(stream.fileno())
+        manifest = self._manifest(temp)
+        publish(temp, self.db_path / "hnsw.index")
+        write_json(self.db_path / "hnsw.json", manifest)
 
     def close(self):
         """Close the storage resources."""
