@@ -1,6 +1,6 @@
 """Routers for vector operations."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from vec_db import get_db, Metadata, DistanceMetric, get_distance
 from vec_db.storage import VecDB
@@ -10,7 +10,7 @@ router = APIRouter(prefix="/vec", tags=["vec"])
 
 class VecAddRequest(BaseModel):
     """Schema for adding a vector."""
-    text: str
+    text: str = Field(min_length=1, max_length=32768, pattern=r"\S")
 
 def get_vec_db(request: Request) -> VecDB:
     """Dependency to get the VecDB instance from app state."""
@@ -30,7 +30,10 @@ def add_vector(
 ):
     """Embed and add a new vector."""
     vec = embedder.embed_text(req.text)
-    vec_id = vdb.add(vec)
+    try:
+        vec_id = vdb.add(vec)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid embedding") from exc
 
     metadata = Metadata(user_id=current_user.id, vec_id=vec_id, text=req.text)
     db.add(metadata)
@@ -71,7 +74,10 @@ def calculate_distance(
         raise HTTPException(status_code=404, detail="Vector not found") from exc
 
     metric = current_user.distance_algo or DistanceMetric.COSINE
-    distance = get_distance(v1.tolist(), v2.tolist(), metric)
+    try:
+        distance = get_distance(v1.tolist(), v2.tolist(), metric)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"distance": distance}
 
 @router.post("/similarity")
@@ -88,6 +94,8 @@ def get_k_similar_vectors(
     except IndexError as exc:
         raise HTTPException(status_code=404, detail="Vector not found") from exc
 
+    if current_user.distance_algo not in (None, DistanceMetric.COSINE):
+        raise HTTPException(status_code=422, detail="Search index requires cosine distance")
     results = vdb.search(vdb.get(vec_id).tolist(), k=k + 1)
     # Filter out self-match
     results = [r for r in results if r["id"] != vec_id][:k]

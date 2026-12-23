@@ -1,4 +1,5 @@
 """High-level Vector database orchestrator."""
+import math
 import os
 from pathlib import Path
 from typing import List
@@ -6,7 +7,7 @@ from typing import List
 import numpy as np
 
 from .hnsw_index import HNSWIndex
-from .vec_store import VecStore, serialized
+from .vec_store import VecStore, serialized, validate_vector
 
 class VecDB:  # pylint: disable=too-many-instance-attributes
     """High-level orchestrator: embedder + VecStore + HNSW index."""
@@ -46,8 +47,9 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     @serialized
     def add(self, vec: List[float]) -> int:
         """Add a vector to the database and update the HNSW index."""
+        vec = validate_vector(vec, self.dim, self.hnsw.space == "cosine")
         idx = self.store.add(vec)
-        self.hnsw.add(np.array(vec, dtype=np.float32), idx)
+        self.hnsw.add(vec, idx)
         self._save_index()
         return idx
 
@@ -64,7 +66,15 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     @serialized
     def search(self, query_vec: List[float], k: int = 5) -> List[dict]:
         """Search for the k nearest neighbors of a query vector."""
-        ids, distances = self.hnsw.search(np.array(query_vec, dtype=np.float32), k=k)
+        if not isinstance(k, int) or k < 1:
+            raise ValueError("k must be positive")
+        space = self.hnsw.space
+        query = validate_vector(query_vec, self.dim, space == "cosine")
+        ids, distances = self.hnsw.search(query, k=k)
+        if space == "l2":
+            distances = map(math.sqrt, distances)
+        elif space == "ip":
+            distances = distances - 1
         return [
             {"id": int(i), "distance": float(d)}
             for i, d in zip(ids, distances)
