@@ -42,7 +42,9 @@ def prefix_digest(store, rows, dataset):
 class Journal:  # pylint: disable=too-many-instance-attributes
     """Durably record a mutation before materializing its row or tombstone."""
 
-    def __init__(self, directory, store, deleted, *, adopt_legacy=False):
+    def __init__(  # pylint: disable=too-many-arguments
+        self, directory, store, deleted, *, space, adopt_legacy=False
+    ):
         self.pointer = directory / "wal.json"
         self.marker_digest = None
         self.store = store
@@ -50,7 +52,7 @@ class Journal:  # pylint: disable=too-many-instance-attributes
             if (not store.created or any(directory.glob("redo-*.log"))
                     or any(directory.glob("deleted-*.json"))):
                 raise ValueError("Missing log commit position")
-            self._bind(0)
+            self._bind(0, space or "cosine")
             self._publish(0, 0, 0, len(store))
         values = position(self.pointer)
         self.base, self.sequence, self.end, self.rows = values[:4]
@@ -61,22 +63,35 @@ class Journal:  # pylint: disable=too-many-instance-attributes
                 raise ValueError("Missing or damaged checkpoint tombstones")
             deleted.update(json.loads(markers.read_text("utf8")))
         self.path = directory / f"redo-{self.base}.log"
-        if len(values) == 5 and adopt_legacy:
-            self.recover(store, deleted)
-            self._bind(self.rows)
-            self._publish(self.base, self.sequence, self.end, self.rows)
-            return
-        if len(values) != 6:
-            raise ValueError("Unbound log. Verify the backup before using adopt_legacy=True")
-        self.binding = values[5]
-        expected = prefix_digest(store, self.binding["rows"], self.binding["id"])
-        if expected != self.binding["digest"]:
-            raise ValueError("Primary files do not match the checkpoint")
-        self.recover(store, deleted)
+        self._restore(values, deleted, space, adopt_legacy)
 
-    def _bind(self, rows):
+    def _restore(self, values, deleted, space, adopt_legacy):
+        store = self.store
+        if len(values) == 6:
+            self.binding = values[5]
+            expected = prefix_digest(store, self.binding["rows"], self.binding["id"])
+            if expected != self.binding["digest"]:
+                raise ValueError("Primary files do not match the checkpoint")
+            if "space" in self.binding:
+                if space is not None and space != self.binding["space"]:
+                    raise ValueError("Stored distance metric mismatch")
+                self.recover(store, deleted)
+                return
+        if len(values) not in (5, 6) or not adopt_legacy or space is None:
+            raise ValueError("Verify legacy data and supply space and adopt_legacy=True")
+        self.recover(store, deleted)
+        if space == "cosine":
+            for idx in range(self.rows):
+                if idx not in deleted:
+                    row = store.get(idx)
+                    if not np.dot(row, row):
+                        raise ValueError("Zero vector incompatible with cosine metric")
+        self._bind(self.rows, space)
+        self._publish(self.base, self.sequence, self.end, self.rows)
+
+    def _bind(self, rows, space):
         dataset = self.binding["id"] if hasattr(self, "binding") else uuid4().hex
-        self.binding = {"id": dataset, "rows": rows,
+        self.binding = {"id": dataset, "rows": rows, "space": space,
                         "digest": prefix_digest(self.store, rows, dataset)}
 
     def _publish(self, base, sequence, end, rows):
@@ -97,7 +112,7 @@ class Journal:  # pylint: disable=too-many-instance-attributes
         markers = directory / f"deleted-{self.sequence}.json"
         write_json(markers, sorted(deleted))
         self.marker_digest = self._digest(markers)
-        self._bind(self.rows)
+        self._bind(self.rows, self.binding["space"])
         self._publish(self.sequence, self.sequence, 0, self.rows)
         self.path = directory / f"redo-{self.base}.log"
         old_log.unlink(missing_ok=True)
