@@ -237,6 +237,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         """Return the current number of vectors in the database."""
         return len(self.store)
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
     def __len__(self):
         """Return the current number of vectors in the database."""
         return self.count
