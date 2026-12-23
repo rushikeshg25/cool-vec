@@ -10,7 +10,7 @@ A high-performance, minimalist vector database implementation featuring custom b
 - Memory-mapped (mmap) vector retrieval with copied results safe to use after close.
 - HNSW (Hierarchical Navigable Small World) indexing for fast approximate kNN search.
 - JWT-based authentication for secure multi-user access.
-- Google Gemini embedding integration with fallback to deterministic local embedders.
+- Gemini embeddings or an explicit deterministic demo fixture.
 - Automated API testing via a comprehensive Postman collection.
 
 ## Architecture
@@ -46,7 +46,7 @@ Starting at offset 36, vectors are stored contiguously without padding. The byte
 
 - Python 3.12+, uv and a C++ compiler with Python development headers for hnswlib
 - PostgreSQL
-- Google API Key (optional, for Gemini embeddings)
+- Google API key for Gemini, or explicit demo mode for offline testing
 
 ### Installation
 
@@ -65,6 +65,7 @@ Start from the project root. Exported variables override settings in the local `
 
 ```env
 DB_URI=postgresql://user:password@localhost:5432/mydb
+EMBEDDING_PROVIDER=gemini
 GOOGLE_API_KEY=your_google_api_key
 SECRET_KEY=
 ALGORITHM=HS256
@@ -166,3 +167,12 @@ reuse bytes. Restore both stores together. An embedded database opened directly
 has no SQL visibility rules, so never share its directory with a service.
 A timeout can follow a successful commit. Retrying an add creates a new ID and
 may duplicate the content. There is no idempotency key.
+
+### Embedding compatibility
+
+Use `EMBEDDING_PROVIDER=demo` for offline tests only. Its repeatable hash vectors
+have no semantic meaning. The service binds each directory to its provider,
+model, dimension and normalization at open. Keep the provider fixed for the
+process lifetime. For an unknown legacy collection or a model change, back up
+both stores and re-embed the original text into a new directory with a matching
+fresh metadata database. Never relabel existing vectors.

@@ -4,18 +4,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from vec_db.database import db
-from vec_db import init_db, VecDB, GeminiEmbeddingProvider, SimpleWordEmbedder
+from vec_db import init_db, VecDB
+from vec_db.embeddings import configured_embedder
 from api.routers import user, vec
 
 # Embedder setup
-API_KEY = os.getenv("GOOGLE_API_KEY")
-embedder = GeminiEmbeddingProvider() if API_KEY else SimpleWordEmbedder(dimension=3072)
+embedder = configured_embedder()
 
 # Vector DB instance
 vec_db = VecDB(
     db_path=os.getenv("VEC_DB_PATH", "./data"),
     dim=3072,
     capacity=100_000,
+    identity=embedder.identity,
 )
 
 @asynccontextmanager
