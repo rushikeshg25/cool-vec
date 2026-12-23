@@ -207,3 +207,22 @@ on VecDB to tune this. Closing the embedded engine alone leaves the log for
 replay. Each checkpoint synchronizes the graph, manifest and deletion state
 before atomically advancing the log generation. A crash between publications
 can cause an index rebuild. Keep all files from the same generation together.
+
+### Engine benchmarks on Linux
+
+```bash
+uv run --frozen python benchmark.py > smoke.json
+OPENBLAS_NUM_THREADS=1 uv run --frozen python benchmark.py --rows 10000 --dim 128 --queries 200 --warmup 20 --k 10 --ef 80 --stride 2 --interval 1000 > larger.json
+```
+
+Use the same seed, hardware, BLAS thread settings and configuration when comparing revisions.
+Each run creates a fresh temporary database. Build time includes insertions and a
+final checkpoint. Restart measures a clean reopen. Queries after the discarded
+warm-up use the same eligible IDs for HNSW and exact search. Stride 1 measures
+VecDB search, larger strides measure the native filter over every nth label.
+Latency and QPS exclude the exact reference, HTTP, embedding and SQL.
+Peak RSS includes generated data and interpreter overhead. Allocation uses
+filesystem blocks. Payload write amplification divides raw rows, redo frames
+and serialized graph snapshots by raw vector bytes. It excludes headers,
+manifests, checksums outside the log and filesystem overhead. Physical device
+writes require separate measurement.
