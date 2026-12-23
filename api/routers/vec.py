@@ -46,6 +46,7 @@ def remove_vector(
     vec_id: int,
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
+    vdb: VecDB = Depends(get_vec_db),
 ):
     """Remove a vector and its metadata."""
     meta = db.query(Metadata).filter(
@@ -55,8 +56,14 @@ def remove_vector(
     if not meta:
         raise HTTPException(status_code=404, detail="Vector not found or unauthorized")
 
-    db.delete(meta)
-    db.commit()
+    with vdb.lock:
+        try:
+            vdb.get(vec_id)
+        except IndexError as exc:
+            raise HTTPException(status_code=404, detail="Vector not found") from exc
+        db.delete(meta)
+        db.commit()
+        vdb.delete(vec_id)
     return {"message": "Vector deleted successfully"}
 
 def owned(db, user_id, *ids):
