@@ -5,14 +5,15 @@ import threading
 import mmap
 import os
 import struct
+from zlib import crc32
 from pathlib import Path
 from typing import List
 
 import numpy as np
 
 MAGIC = b'COOLVEC\x00'  # Fixed 8 bytes
-VERSION = 1
-HEADER_SIZE = 36         # 8 (magic) + 4 (version) + 8 (n_vecs) + 8 (dim) + 4 (dtype) + 4 (capacity)
+VERSION = 2
+HEADER_SIZE = 40  # 36 bytes of fields and a CRC32
 DTYPE_FLOAT32 = 0
 
 def validate_vector(vec, dim, cosine=False):
@@ -56,6 +57,8 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         self.closed = False
         self.lock = threading.RLock()
         self.owner = os.getpid()
+        if dim <= 0 or not 0 < capacity <= 0xffffffff:
+            raise ValueError("Invalid dimensions or capacity")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             try:
@@ -77,14 +80,15 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
     def _create_new(self):
         """Create a new vector store file."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        total_bytes = HEADER_SIZE + self.capacity * self.bytes_per_vec
+        total_bytes = self._file_size()
 
         # Write header
-        self._write_header(n_vecs=0)
+        self._fd.write(self._header(0))
         # Punch file to full size (sparse on supported filesystems)
         self._fd.seek(total_bytes - 1)
         self._fd.write(b'\x00')
         self._fd.flush()
+        os.fsync(self._fd.fileno())
 
         self._setup_mmap()
         self.n_vecs = 0
@@ -106,21 +110,24 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         self.n_vecs = header['n_vecs']
         if self.n_vecs > self.capacity:
             raise ValueError("Vector count exceeds capacity")
+        if not self.capacity or os.fstat(self._fd.fileno()).st_size != self._file_size():
+            raise ValueError("Invalid vector file length or capacity")
         self._setup_mmap()
+        for idx in range(self.n_vecs):
+            expected, = struct.unpack_from("<I", self._mm, self._crc_offset(idx))
+            if crc32(self._arr[idx]) != expected:
+                raise ValueError(f"Vector checksum mismatch at row {idx}")
 
-    def _write_header(self, n_vecs: int):
-        """Write the file header to disk."""
-        self._fd.seek(0)
-        self._fd.write(struct.pack(
-            '<8sIQQII',
-            MAGIC,
-            VERSION,
-            n_vecs,
-            self.dim,
-            DTYPE_FLOAT32,
-            self.capacity,
-        ))
-        self._fd.flush()
+    def _crc_offset(self, idx):
+        return HEADER_SIZE + self.capacity * self.bytes_per_vec + idx * 4
+
+    def _file_size(self):
+        return self._crc_offset(self.capacity)
+
+    def _header(self, count):
+        fields = struct.pack("<8sIQQII", MAGIC, VERSION, count, self.dim,
+                             DTYPE_FLOAT32, self.capacity)
+        return fields + struct.pack("<I", crc32(fields))
 
     def _read_header(self) -> dict:
         """Read and unpack the file header."""
@@ -129,7 +136,11 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         if len(raw) < HEADER_SIZE:
             raise ValueError("File too small to contain a valid header")
 
-        magic, version, n_vecs, dim, dtype, capacity = struct.unpack('<8sIQQII', raw)
+        magic, version, n_vecs, dim, dtype, capacity = struct.unpack("<8sIQQII", raw[:-4])
+        if version == 1:
+            raise ValueError("Version 1 requires offline export and reimport")
+        if raw[-4:] != struct.pack("<I", crc32(raw[:-4])):
+            raise ValueError("Invalid header checksum (including count)")
         return {
             'magic': magic,
             'version': version,
@@ -159,9 +170,10 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         arr = validate_vector(vec, self.dim)
         idx = self.n_vecs
         self._arr[idx] = arr
+        struct.pack_into("<I", self._mm, self._crc_offset(idx), crc32(self._arr[idx]))
         # Persist the row before publishing the new high-water mark.
         self._mm.flush()
-        struct.pack_into("<Q", self._mm, 12, idx + 1)
+        self._mm[:HEADER_SIZE] = self._header(idx + 1)
         self._mm.flush(0, HEADER_SIZE)
         os.fsync(self._fd.fileno())
         self.n_vecs = idx + 1
