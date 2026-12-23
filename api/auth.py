@@ -1,6 +1,6 @@
 """Authentication and JWT utilities."""
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -9,9 +9,19 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from vec_db import get_db, User
 
-SECRET_KEY = os.getenv("SECRET_KEY", "super-secret-key-for-dev")
+def signing_key() -> str:
+    """Require an explicit key and reject short or repeated placeholders."""
+    key = os.getenv("SECRET_KEY", "").strip()
+    if len(key.encode()) < 32 or len(set(key)) < 2:
+        raise ValueError("Set SECRET_KEY to a randomly generated key of at least 32 bytes")
+    return key
+
+
+SECRET_KEY = signing_key()
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "3000"))
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
+if ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
+    raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be positive")
 
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="user/login")
@@ -27,7 +37,10 @@ def get_password_hash(password: str) -> str:
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """Create a new JWT access token."""
     to_encode = data.copy()
-    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+    lifetime = expires_delta if expires_delta is not None else timedelta(
+        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+    expire = datetime.now(timezone.utc) + lifetime
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
