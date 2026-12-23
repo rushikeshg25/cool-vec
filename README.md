@@ -226,3 +226,13 @@ filesystem blocks. Payload write amplification divides raw rows, redo frames
 and serialized graph snapshots by raw vector bytes. It excludes headers,
 manifests, checksums outside the log and filesystem overhead. Physical device
 writes require separate measurement.
+
+### Existing PostgreSQL metadata
+
+Each service database maps a global vector ID to exactly one owner. For an
+existing schema, back up the database, stop writers and run
+`uv run python -m vec_db.index_metadata` during a maintenance window. It locks
+writes, checks for duplicate IDs and creates the unique ID and owner lookup
+indexes in a transaction. A duplicate aborts the upgrade without deleting rows.
+Resolve ownership against the backup before retrying. Fresh schemas include both
+indexes. The destructive `make migrate` target is unrelated.

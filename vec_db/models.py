@@ -1,6 +1,6 @@
 """SQLAlchemy models for User and Metadata."""
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Enum as SAEnum
+from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Index, Enum as SAEnum
 from sqlalchemy.orm import relationship
 from .database import Base
 from .types import DistanceMetric
@@ -18,6 +18,10 @@ class User(Base):  # pylint: disable=too-few-public-methods
 class Metadata(Base):  # pylint: disable=too-few-public-methods
     """Metadata model to store text associated with vectors."""
     __tablename__ = "metadata"
+    __table_args__ = (
+        Index("uq_metadata_vec", "vec_id", unique=True),
+        Index("ix_metadata_owner_vec", "user_id", "vec_id"),
+    )
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     vec_id = Column(Integer, nullable=False)  # index into vectors.bin
