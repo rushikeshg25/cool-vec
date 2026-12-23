@@ -315,3 +315,17 @@ survive the move. The return value reports allocated bytes before and after.
 An interruption around publication can leave an unused generation on disk.
 Keep the collection directory private. Do not run this on service storage
 or on a raw VecDB directory.
+
+### Experimental Python HNSW
+
+Run `OPENBLAS_NUM_THREADS=1 python -m experiments.compare_graph python` and
+repeat with `native`. Both build a cosine graph with M=12, construction
+breadth 64 and query breadth 50. On a local 1,000 × 64 fixture and 50 held-out
+queries, the Python version achieved 86% recall@10, 1,895 queries/s and a
+0.55 s build. The native backend achieved 96.8%, 28,947 queries/s and 0.04 s.
+Observed process RSS deltas were 2,024 and 2,976 KiB respectively. Small RSS
+deltas include allocator effects and are not estimates at scale.
+
+The experimental implementation preserves a bidirectional path at each level
+when pruning neighbors. It reconstructs from ordered inputs on load and deletion.
+Its JSON files are independent of production indexes. Keep the native default.
