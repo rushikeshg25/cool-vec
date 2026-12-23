@@ -22,7 +22,6 @@ class Collection:
     def __init__(self, directory, config):
         self.engine = VecDB(directory, **config)
         self.lock, self.owner = self.engine.lock, self.engine.owner
-        self.closed = False
         self.sql = None
         try:
             marker = directory / "registry.json"
@@ -40,6 +39,10 @@ class Collection:
     def _initialize(self, existing):
         with self.sql:
             self.sql.execute("BEGIN IMMEDIATE")
+            if existing:
+                tables = self.sql.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                if not {"records", "counter"}.issubset(name for name, in tables):
+                    raise ValueError("Incomplete collection registry")
             self.sql.execute("CREATE TABLE IF NOT EXISTS records ("
                              "key TEXT PRIMARY KEY, slot INTEGER UNIQUE, attrs TEXT NOT NULL)")
             self.sql.execute("CREATE TABLE IF NOT EXISTS counter (next INTEGER NOT NULL)")
@@ -63,6 +66,11 @@ class Collection:
         if any(i < 0 or i >= self.engine.count or i in self.engine.deleted for i in live):
             raise ValueError("Invalid collection mapping")
         self.engine.quarantine(set(range(self.engine.count)) - live - self.engine.deleted)
+
+    @property
+    def closed(self):
+        """Stop registry mutations as soon as the engine releases its lock."""
+        return self.engine.closed
 
     @property
     def store(self):
@@ -200,7 +208,6 @@ class Collection:
     def close(self):
         """Release both storage handles."""
         with self.lock:
-            self.closed = True
             if self.sql is not None:
                 self.sql.close()
             self.engine.close()

@@ -357,3 +357,5 @@ the best 40 candidates again using original values. Timings include conversions
 during scoring. Retained bytes exclude query scratch buffers. These encodings
 are experimental and incompatible with the v2 float32 file layout. Keep
 float32 as the default until the trade-offs are measured on application data.
+
+See [bounded read measurements](docs/paging.md) for a reproducible Linux memory-pressure test and guidance on read lifetimes.

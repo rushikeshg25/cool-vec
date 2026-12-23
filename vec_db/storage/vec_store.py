@@ -17,6 +17,12 @@ VERSION = 2
 HEADER_SIZE = 40  # 36 bytes of fields and a CRC32
 DTYPE_FLOAT32 = 0
 
+
+def check_index(idx, count):
+    """NumPy treats booleans as masks, even for a single row lookup."""
+    if isinstance(idx, bool) or not isinstance(idx, (int, np.integer)) or not 0 <= idx < count:
+        raise IndexError(f"Index {idx} out of range [0, {count})")
+
 def validate_vector(vec, dim, cosine=False, *, snapshot=False):
     """Return a finite float32 vector safe for native distance calculations."""
     arr = np.asarray(vec, dtype=np.float32, order="C", copy=True if snapshot else None)
@@ -186,6 +192,8 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         start, end = self.n_vecs, self.n_vecs + len(rows)
         if end > self.capacity:
             raise RuntimeError("Insufficient vector capacity")
+        with np.errstate(over="ignore"):
+            rows = np.asarray(rows, dtype=np.float32)
         if rows.shape != (len(rows), self.dim) or not np.isfinite(rows).all():
             raise ValueError("Invalid vector batch")
         self._arr[start:end] = rows
@@ -200,16 +208,16 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
     @serialized
     def get(self, i: int) -> np.ndarray:
         """Retrieve a vector by its index."""
-        if i < 0 or i >= self.n_vecs:
-            raise IndexError(f"Index {i} out of range [0, {self.n_vecs})")
+        check_index(i, self.n_vecs)
         return self._arr[i].copy()
 
     @serialized
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve multiple vectors by their indices."""
+        if not isinstance(ids, list):
+            ids = list(ids)
         for i in ids:
-            if i < 0 or i >= self.n_vecs:
-                raise IndexError(f"Index {i} out of range [0, {self.n_vecs})")
+            check_index(i, self.n_vecs)
         return self._arr[ids]
 
     def close(self):
