@@ -85,7 +85,7 @@ The included `Makefile` provides shortcuts for common operations:
 - `make dev`: Start the FastAPI server with hot-reloading on `127.0.0.1:8000`.
 - `make start`: Start the server for production deployment.
 - `make init`: Create required PostgreSQL tables.
-- `make test`: Run unit and integration tests for the storage layer.
+- `make test`: Run the same pytest suite as CI with temporary files and local fixtures. No credentials or running services are required.
 - `make clean`: Delete local vector data (`./data` directory).
 - `make migrate`: Reset the metadata schema (destructive).
 

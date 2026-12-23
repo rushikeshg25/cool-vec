@@ -30,6 +30,7 @@ init = "python -c 'from vec_db import init_db; init_db(); print(\"DB initialized
 [dependency-groups]
 dev = [
     "pylint>=4.0.5",
+    "pytest>=8,<10",
 ]
 
 # Wheels move between runners and deployment hosts with different CPUs.
