@@ -329,3 +329,31 @@ deltas include allocator effects and are not estimates at scale.
 The experimental implementation preserves a bidirectional path at each level
 when pruning neighbors. It reconstructs from ordered inputs on load and deletion.
 Its JSON files are independent of production indexes. Keep the native default.
+
+### Precision and memory experiment
+
+Run `OPENBLAS_NUM_THREADS=1 python -m experiments.precision ranking --rows 4000 --dim 256`.
+Repeat in fresh processes with `store` and `graph` for separate memory measurements.
+On this Linux machine, a seeded sample of 50 queries produced these results.
+
+| Rows × dimensions | Store allocated / mapped RSS (KiB) | Graph allocated / process RSS increase (KiB) |
+| --- | ---: | ---: |
+| 1,000 × 64 | 256 / 256 | 520 / 3,724 |
+| 4,000 × 256 | 4,020 / 4,016 | 5,080 / 8,856 |
+
+Store RSS counts mapped file pages. Native graph RSS also includes allocator
+and worker overhead. Disk allocation uses filesystem blocks.
+
+| Encoding at 4,000 × 256 | Retained bytes | Recall@10 | Median query (µs) |
+| --- | ---: | ---: | ---: |
+| float32 | 4,096,000 | 100% | 157 |
+| float16 | 2,048,000 | 100% | 1,102 |
+| int8 and float32 scales | 1,040,000 | 98.2% | 272 |
+| float16 and float32 rerank | 6,144,000 | 100% | 1,133 |
+| int8 and float32 rerank | 5,136,000 | 100% | 318 |
+
+The isolated experiment ranks unit vectors by dot product and optionally scores
+the best 40 candidates again using original values. Timings include conversions
+during scoring. Retained bytes exclude query scratch buffers. These encodings
+are experimental and incompatible with the v2 float32 file layout. Keep
+float32 as the default until the trade-offs are measured on application data.
