@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from .types import DistanceMetric
 from .distance import get_distance
 from .storage import VecDB
+from .catalog import Catalog
 
 
 def __getattr__(name):

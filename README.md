@@ -253,3 +253,11 @@ with VecDB("local", dim=2, capacity=8) as store:
 
 The context manager releases the writer lock on exit. Use a separate directory
 for FastAPI. The service loads SQL and embedding integrations on demand.
+
+Use `Catalog(root, owner="alice")` for named embedded collections. The trusted
+caller supplies the authenticated owner. Each owner has separate directories,
+IDs and indexes. Only use trusted storage roots. Call `catalog.create("notes",
+dim=384, space="cosine", capacity=5000, index_settings={"ef": 80})` or
+`catalog.open("notes")` in a context manager. Use `catalog.names()` to list them.
+Options include an embedding identity dictionary with a matching dimension.
+Existing single-store directories still open directly with VecDB.
