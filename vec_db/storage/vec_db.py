@@ -35,6 +35,9 @@ class VecDB:
         index_path = str(self.db_path / "hnsw.index")
         if os.path.exists(index_path):
             self.hnsw.load(index_path)
+            if len(self.hnsw) > self.count:
+                self.close()
+                raise ValueError("Index ahead of vector count; inspect before appending")
 
     def add(self, vec: List[float]) -> int:
         """Add a vector to the database and update the HNSW index."""

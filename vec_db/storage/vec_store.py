@@ -1,5 +1,6 @@
 """Low-level binary vector storage using memory-mapped files."""
 import mmap
+import os
 import struct
 from pathlib import Path
 from typing import List
@@ -63,6 +64,8 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
 
         self.capacity = header['capacity']
         self.n_vecs = header['n_vecs']
+        if self.n_vecs > self.capacity:
+            raise ValueError("Vector count exceeds capacity")
         self._setup_mmap()
 
     def _write_header(self, n_vecs: int):
@@ -118,14 +121,12 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
 
         idx = self.n_vecs
         self._arr[idx] = arr
-        self.n_vecs += 1
-
-        # Update n_vecs in header (offset 12 for n_vecs in <8sIQQII)
-        # magic(8) + version(4) = 12
-        self._fd.seek(12)
-        self._fd.write(struct.pack('<Q', self.n_vecs))
+        # Persist the row before publishing the new high-water mark.
         self._mm.flush()
-
+        struct.pack_into("<Q", self._mm, 12, idx + 1)
+        self._mm.flush(0, HEADER_SIZE)
+        os.fsync(self._fd.fileno())
+        self.n_vecs = idx + 1
         return idx
 
     def get(self, i: int) -> np.ndarray:
