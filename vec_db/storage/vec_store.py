@@ -1,4 +1,7 @@
 """Low-level binary vector storage using memory-mapped files."""
+import fcntl
+from functools import wraps
+import threading
 import mmap
 import os
 import struct
@@ -12,8 +15,21 @@ VERSION = 1
 HEADER_SIZE = 36         # 8 (magic) + 4 (version) + 8 (n_vecs) + 8 (dim) + 4 (dtype) + 4 (capacity)
 DTYPE_FLOAT32 = 0
 
+def serialized(method):
+    """Serialize storage and graph operations under the same reentrant lock."""
+    @wraps(method)
+    def guarded(self, *args, **kwargs):
+        if self.owner != os.getpid():
+            raise RuntimeError("Reopen the database in the owning process")
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("Database is closed")
+            return method(self, *args, **kwargs)
+    return guarded
+
+
 class VecStore:  # pylint: disable=too-many-instance-attributes
-    """Low-level binary vector store with mmap for zero-copy reads."""
+    """Low-level binary vector store with mmap for bounded reads."""
 
     def __init__(self, path: str, dim: int = 3072, capacity: int = 1_000_000):
         """Initialize the vector store."""
@@ -25,19 +41,32 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         self._fd = None
         self._mm = None
         self._arr = None
-        self._closed = False
-
-        if self.path.exists():
-            self._open_existing()
-        else:
-            self._create_new()
+        self.closed = False
+        self.lock = threading.RLock()
+        self.owner = os.getpid()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            try:
+                self._fd = self.path.open("x+b")
+            except FileExistsError:
+                self._fd = self.path.open("r+b")  # pylint: disable=consider-using-with
+                initialize = self._open_existing
+            else:
+                initialize = self._create_new
+            try:
+                fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError("Vector store is locked by another writer") from exc
+            initialize()
+        except BaseException:
+            self.close()
+            raise
 
     def _create_new(self):
         """Create a new vector store file."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         total_bytes = HEADER_SIZE + self.capacity * self.bytes_per_vec
 
-        self._fd = open(self.path, "w+b")  # pylint: disable=consider-using-with
         # Write header
         self._write_header(n_vecs=0)
         # Punch file to full size (sparse on supported filesystems)
@@ -50,7 +79,6 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
 
     def _open_existing(self):
         """Open an existing vector store file and validate its header."""
-        self._fd = open(self.path, "r+b")  # pylint: disable=consider-using-with
         header = self._read_header()
 
         if header['magic'] != MAGIC:
@@ -110,6 +138,7 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
             offset=HEADER_SIZE,
         )
 
+    @serialized
     def add(self, vec: List[float]) -> int:
         """Add a vector to the store and return its index."""
         if self.n_vecs >= self.capacity:
@@ -129,12 +158,14 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         self.n_vecs = idx + 1
         return idx
 
+    @serialized
     def get(self, i: int) -> np.ndarray:
         """Retrieve a vector by its index."""
         if i < 0 or i >= self.n_vecs:
             raise IndexError(f"Index {i} out of range [0, {self.n_vecs})")
-        return self._arr[i]
+        return self._arr[i].copy()
 
+    @serialized
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve multiple vectors by their indices."""
         for i in ids:
@@ -144,14 +175,17 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
 
     def close(self):
         """Close the file descriptor and memory-mapping."""
-        if self._closed:
-            return
-        self._closed = True
-        if self._mm:
-            self._mm.flush()
-            self._mm.close()
-        if self._fd:
-            self._fd.close()
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
+            self._arr = None
+            try:
+                if self._mm:
+                    self._mm.close()
+            finally:
+                if self._fd:
+                    self._fd.close()
 
     def __len__(self):
         """Return the number of vectors in the store."""

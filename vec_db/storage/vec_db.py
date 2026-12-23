@@ -6,9 +6,9 @@ from typing import List
 import numpy as np
 
 from .hnsw_index import HNSWIndex
-from .vec_store import VecStore
+from .vec_store import VecStore, serialized
 
-class VecDB:
+class VecDB:  # pylint: disable=too-many-instance-attributes
     """High-level orchestrator: embedder + VecStore + HNSW index."""
 
     def __init__(
@@ -30,6 +30,10 @@ class VecDB:
             capacity=capacity,
         )
 
+        self.owner = self.store.owner
+        self.lock = self.store.lock
+        self.closed = False
+
         # HNSW index
         self.hnsw = HNSWIndex(dim=dim, capacity=capacity, space=space)
         index_path = str(self.db_path / "hnsw.index")
@@ -39,6 +43,7 @@ class VecDB:
                 self.close()
                 raise ValueError("Index ahead of vector count; inspect before appending")
 
+    @serialized
     def add(self, vec: List[float]) -> int:
         """Add a vector to the database and update the HNSW index."""
         idx = self.store.add(vec)
@@ -46,14 +51,17 @@ class VecDB:
         self._save_index()
         return idx
 
+    @serialized
     def get(self, idx: int) -> np.ndarray:
         """Retrieve a vector by its index."""
         return self.store.get(idx)
 
+    @serialized
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve a batch of vectors by their indices."""
         return self.store.get_batch(ids)
 
+    @serialized
     def search(self, query_vec: List[float], k: int = 5) -> List[dict]:
         """Search for the k nearest neighbors of a query vector."""
         ids, distances = self.hnsw.search(np.array(query_vec, dtype=np.float32), k=k)
@@ -68,7 +76,10 @@ class VecDB:
 
     def close(self):
         """Close the storage resources."""
-        self.store.close()
+        if hasattr(self, "store"):
+            with self.lock:
+                self.closed = True
+                self.store.close()
 
     @property
     def count(self) -> int:

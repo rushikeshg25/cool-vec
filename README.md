@@ -7,7 +7,7 @@ A high-performance, minimalist vector database implementation featuring custom b
 ## Key Features
 
 - Custom binary vector storage with 36-byte header and O(1) random access.
-- Memory-mapped (mmap) vector retrieval for zero-copy performance.
+- Memory-mapped (mmap) vector retrieval with copied results safe to use after close.
 - HNSW (Hierarchical Navigable Small World) indexing for fast approximate kNN search.
 - JWT-based authentication for secure multi-user access.
 - Google Gemini embedding integration with fallback to deterministic local embedders.
@@ -145,3 +145,5 @@ curl -X POST "http://127.0.0.1:8000/vec/similarity?vec_id=0&k=3" \
 An append flushes the row before synchronizing its count. A failed synchronization
 requires reopening the store before retrying. Back up existing files before
 upgrading and inspect any disagreement between the index and the stored row count.
+
+Use one Linux worker per storage path on a local filesystem with advisory locking. Open the database after forking. A second writer fails fast. Requests share a reentrant lock covering row access, graph operations and close.
