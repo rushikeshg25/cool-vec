@@ -395,3 +395,8 @@ With DB_URI configured for that pair, run
 `uv run python -m api.service_store ./data --verified-id <id>` once.
 This also covers an interrupted first initialization with a complete
 vector store and empty service tables. It cannot replace an existing binding.
+
+Fresh standalone stores default to cosine. Reopening without `space` uses the
+metric in the WAL position. Supply the original metric explicitly to adopt
+an older verified log. Conflicting metrics require a separate conversion
+into a new store. Rebuilding an index never changes the stored metric.

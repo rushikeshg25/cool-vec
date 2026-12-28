@@ -41,7 +41,8 @@ def service_store(sql, path, identity, *, capacity=100_000, verified_id=None):
     path = Path(path)
     with Session(sql) as session:
         expected = preflight(session, path, verified_id)
-    with VecDB(path, dim=identity["dimension"], capacity=capacity, identity=identity) as store:
+    with VecDB(path, dim=identity["dimension"], capacity=capacity,
+               space="cosine", identity=identity) as store:
         actual = store.wal.binding["id"]
         if expected != actual and (expected is not None or not store.store.created):
             raise RuntimeError("Vector dataset changed during startup")

@@ -24,11 +24,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         db_path: str,
         dim: int = 3072,
         capacity: int = 1_000_000,
-        space: str = "cosine",
+        space: str | None = None,
         *, identity=None, checkpoint_every=1000, index_settings=None, grow=False,
         adopt_legacy=False,
     ):
         """Initialize the VecDB instance."""
+        if space not in (None, "cosine", "ip", "l2"):
+            raise ValueError("Unsupported distance metric")
         if not isinstance(checkpoint_every, int) or checkpoint_every < 1:
             raise ValueError("checkpoint_every must be positive")
         self.index_settings = dict(index_settings or {})
@@ -79,11 +81,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.deleted = set(json.loads(markers.read_text("utf8"))) if markers.exists() else set()
         if any(i < 0 or i >= self.count for i in self.deleted):
             raise ValueError("Invalid deletion marker")
-        self.wal = Journal(self.db_path, self.store, self.deleted, adopt_legacy=adopt_legacy)
+        self.wal = Journal(self.db_path, self.store, self.deleted,
+                           space=space, adopt_legacy=adopt_legacy)
         # An apparently empty store may have committed rows awaiting replay.
         if not bound:
             self._check_identity(identity)
-        self.hnsw = self._graph(space)
+        self.hnsw = self._graph(self.wal.binding["space"])
         if self.count and not self._load_index():
             self._rebuild()
             self._save_index()

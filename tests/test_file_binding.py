@@ -52,7 +52,7 @@ def test_legacy_adoption(tmp_path):
     wal.write_text(json.dumps([old, crc32(old.encode())]), encoding="utf8")
     with pytest.raises(ValueError, match="adopt_legacy"):
         VecDB(tmp_path, 2)
-    with VecDB(tmp_path, 2, adopt_legacy=True) as db:
+    with VecDB(tmp_path, 2, space="cosine", adopt_legacy=True) as db:
         db.add([0, 1])
     with VecDB(tmp_path, 2, grow=True) as db:
         db.add([1, 1])
