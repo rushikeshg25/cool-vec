@@ -54,7 +54,8 @@ class Taste(BaseModel, extra="forbid"):
 
 class Comparison(Taste):
     """Only the optional comparison can build a larger scratch index."""
-    strategy: Literal["hnsw", "ivf_flat"] = "hnsw"
+    strategy: Literal["hnsw", "ivf_flat", "pq"] = "hnsw"
+    rerank: Literal[1, 8] = 1
     nprobe: int = Field(default=1, ge=1, le=12, strict=True)
     variations: bool = False
     breadth: Literal[5, 50] = 5
@@ -64,8 +65,8 @@ class Comparison(Taste):
         """Never present an exact fallback as a graph search."""
         if self.metric not in SPACES:
             raise ValueError("Unsupported search comparison")
-        if self.strategy == "ivf_flat" and self.metric == "dot":
-            raise ValueError("Choose cosine or Euclidean for IVF-Flat")
+        if self.strategy in ("ivf_flat", "pq") and self.metric == "dot":
+            raise ValueError("Choose cosine or Euclidean for IVF-Flat and PQ")
         return self
 
 
@@ -131,6 +132,10 @@ def _tied_ids(exact, graph, shared):
 
 
 def _alternative(db, taste):
+    if taste.strategy == "pq":
+        index = db.pq_snapshot(parts=2, levels=16)
+        search = partial(db.pq_search, parts=2, levels=16, rerank=taste.rerank)
+        return {**_measure(search, taste.vector), **index.stats()}
     if taste.strategy == "ivf_flat":
         profile = {}
         search = partial(db.ivf_search, nlist=12, nprobe=taste.nprobe, profile=profile)

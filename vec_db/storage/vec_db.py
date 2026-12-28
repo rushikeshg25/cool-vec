@@ -16,6 +16,7 @@ from .files import publish, write_json
 from .exact import top_k
 from .clusters import positive, query_point
 from .ivf import InvertedFile
+from .pq import ProductIndex
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
 
@@ -401,6 +402,36 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             return []
         ids = index.candidates(point, k, nprobe, eligible, profile)
         return self.exact(query, k, ids, metric=metric)
+
+    @serialized
+    def pq_snapshot(self, *, parts=None, levels=16, metric=None):
+        """Return a frozen code index of current live rows, or None for an empty store."""
+        if parts is None:
+            parts = min(self.dim, 8)
+        positive(parts, min(self.dim, 256), "parts")
+        positive(levels, 256, "levels")
+        if metric is None:
+            metric = GRAPH_METRICS[self.hnsw.space]
+        if metric not in (DistanceMetric.EUCLIDEAN, DistanceMetric.COSINE):
+            raise ValueError("PQ requires Euclidean or cosine distance")
+        return self._snapshot(ProductIndex, metric, parts, levels)
+
+    @serialized
+    def pq_search(  # pylint: disable=too-many-arguments
+        self, query, k=5, eligible=None, *, metric=None, parts=None, levels=16, rerank=4
+    ):
+        """Use codes for candidate selection and return exact distances for the shortlist."""
+        positive(rerank, 64, "rerank")
+        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+            raise ValueError("Expected positive k")
+        if metric is None:
+            metric = GRAPH_METRICS[self.hnsw.space]
+        query_point(query, self.dim, metric)
+        index = self.pq_snapshot(parts=parts, levels=levels, metric=metric)
+        if index is None:
+            return []
+        hits = index.search(query, k * rerank, eligible)
+        return self.exact(query, k, (hit["id"] for hit in hits), metric=metric)
 
     def _maybe_checkpoint(self):
         if self.wal.sequence - self.wal.base >= self.checkpoint_every:

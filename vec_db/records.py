@@ -261,6 +261,11 @@ class Collection:
         return self._results(self.engine.search(vector, k, metric=metric, weights=weights))
 
     @serialized
+    def pq_search(self, vector, k=5, **options):
+        """Rerank quantized candidates and return public IDs."""
+        return self._results(self.engine.pq_search(vector, k, **options))
+
+    @serialized
     def ivf_search(self, vector, k=5, **options):
         """Search the collection's inverted lists and return logical IDs."""
         return self._results(self.engine.ivf_search(vector, k, **options))

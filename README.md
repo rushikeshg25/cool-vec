@@ -236,6 +236,27 @@ differences (L1). It also works with `get_distance` and `filtered_search`.
 L1 is a query-time option. Use an L2 store if you need to insert zero vectors.
 HNSW cannot score Manhattan, so filtered L1 searches always scan eligible rows.
 
+### Product quantization
+
+Use `db.pq_search(query, k=5, parts=8, levels=16, rerank=4)` for Euclidean
+or cosine retrieval. Each subvector gets a one-byte code pointing to its
+nearest learned center. Parts may have unequal sizes. The search sums
+per-part lookup tables and reranks up to `k * rerank` eligible candidates
+with the original vectors. This preserves distance units and cutoffs, but
+the shortlist can miss neighbors. Named collections support the same call.
+For `POST /vec/query` choose `"strategy":"pq"` and optionally `"rerank":4`.
+Default training uses up to eight parts and sixteen centers per part.
+
+For a compact read-only snapshot, use `index = db.pq_snapshot()` on a
+nonempty VecDB. An empty store returns `None`. After closing the store,
+`index.search(query)` works from codes and codebooks alone and returns
+estimated distances. The snapshot retains the rows visible when built,
+including any later deleted rows. Keep it private and discard it on changes.
+Live `pq_search` refreshes the snapshot as needed. `index.stats()` reports
+array bytes including separate ID storage. PQ adds an in-memory index
+alongside the original files and graph. Small datasets can cost more than
+raw floats once codebooks are included.
+
 ### IVF-Flat
 
 Use `db.ivf_search(query, k=5, nlist=16, nprobe=2)` on a VecDB or named
