@@ -50,7 +50,28 @@
     </details>
   </aside>
 </main>
-<dialog id="dialog"></dialog>
+<dialog id="dialog">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Your atlas</h2>
+  <form id="editor">
+    <label>World<select id="choice"></select></label>
+    <label>Name<input id="name" required maxlength="32"></label>
+    <label>Type<select id="group"><option>Ice</option><option>Rock</option><option>Life</option><option>Gas</option></select></label>
+    <label>Description<textarea id="description" rows="4" required maxlength="400"></textarea></label>
+    <button id="save">Save world</button>
+    <button id="remove" type="button">Remove</button>
+    <button id="reset" type="button">Reset atlas</button>
+    <p>Changes last until you reload this tab.</p>
+  </form>
+</dialog>
+<dialog id="help">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Explore a vector database</h2>
+  <p>Search a phrase or tap a planet to use its full description as your query. Drag the sky to pan. The inner orbit holds the five closest exact matches. Positions within each ring follow rank clockwise.</p>
+  <p>Exact scans all worlds. HNSW follows a graph and can miss matches. Highlighted ranks show the selected search. A cosine similarity of 1 means the same direction. Ties are common with short text.</p>
+  <p>Offline mode weights shared words by their rarity. Chips show local tokens even when using a provider. The bars show the magnitude of up to 64 dimensions, with negatives in coral. Timing covers search only.</p>
+  <p>Add or edit a world to rebuild the temporary index. Optional embedding providers can receive the entire atlas and query on each search. A local proxy may forward data.</p>
+</dialog>
 <script type="module" src="orbit.js"></script>
 </body>
 </html>

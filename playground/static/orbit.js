@@ -96,3 +96,45 @@ async function start() {
   await search();
 }
 start().catch(() => { notice.textContent = 'Atlas unavailable. Reload to try again.'; });
+
+const dialog = $('dialog');
+const choice = $('choice');
+document.querySelectorAll('.close').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+$('guide').onclick = () => $('help').showModal();
+$('create').onclick = () => {
+  if (!worlds) return;
+  choice.replaceChildren(new Option('＋ New world', '-1'));
+  choice.options[0].disabled = worlds.length >= 60;
+  worlds.forEach((w,id) => choice.add(new Option(w.name, String(id))));
+  choice.selectedIndex = worlds.length >= 60 ? 1 : 0;
+  choice.onchange();
+  dialog.showModal();
+};
+choice.onchange = () => {
+  const w = worlds[choice.value];
+  $('name').value = w?.name || '';
+  $('description').value = w?.text || '';
+  $('group').value = w?.group || 'Ice';
+  $('remove').disabled = !w || worlds.length === 1;
+};
+function updated() {
+  dialog.close();
+  $('map').replaceChildren();
+  $('results').replaceChildren();
+  search();
+}
+$('editor').onsubmit = e => {
+  e.preventDefault();
+  const name = $('name').value.trim(), text = $('description').value.trim();
+  if (!name || !text) return;
+  worlds[choice.value === '-1' ? worlds.length : Number(choice.value)] =
+    {name,group:$('group').value,text};
+  updated();
+};
+$('remove').onclick = () => { worlds.splice(Number(choice.value),1); updated(); };
+$('reset').onclick = () => {
+  if (confirm('Replace all edits with the original atlas?')) {
+    worlds = initial.slice();
+    updated();
+  }
+};

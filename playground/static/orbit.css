@@ -69,3 +69,31 @@ summary small {float:right}
 .point span:last-child {position:absolute; top:calc(100% + 6px); left:50%; translate:-50%; font:13px monospace; color:#efe9ff; text-shadow:0 1px 4px #110e2f; white-space:nowrap; max-width:105px; overflow:hidden; text-overflow:ellipsis}
 .match span:last-child {padding:3px 7px; background:#ebe5ff; color:#281953; text-shadow:none; border-radius:6px; font-weight:bold}
 @media (prefers-reduced-motion:reduce) {* {animation:none!important; transition:none!important}}
+dialog {border:0; border-radius:20px; color:var(--ink); padding:28px; max-width:min(440px,95vw); line-height:1.55}
+dialog::backdrop {background:#0b082b9c; backdrop-filter:blur(6px)}
+.close {float:right; font-size:20px}
+dialog label {display:block; margin:12px 0; font-weight:600}
+dialog input,dialog select,textarea {display:block; width:100%; padding:9px; font:inherit; font-weight:400; border:1px solid #c3bdd6; border-radius:8px}
+#save {background:var(--purple); color:white}
+#remove {color:#ad3042}
+button:disabled {opacity:.5; cursor:default}
+@media(max-width:850px) {
+  header {height:58px; padding:0 16px; gap:6px}
+  header strong {font-size:21px}
+  .logo {scale:.8}
+  .brand {display:none}
+  #guide, .mode select {font-size:12px; padding:6px}
+  main {display:block; height:auto}
+  #space {height:clamp(380px,55dvh,620px)}
+  .tools,.controls,.key {margin:10px}
+  .key {gap:8px; font-size:12px}
+  .point {scale:.68}
+  .sun {font-size:32px}
+  aside {padding:18px}
+  h1 {font-size:24px}
+  #k {width:20vw}
+}
+@media(max-width:520px) {
+  .point:not(.match) span:last-child {clip-path:inset(50%)}
+  .point:not(.match):focus span:last-child {clip-path:none}
+}
