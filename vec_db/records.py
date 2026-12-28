@@ -120,8 +120,12 @@ class Collection:
             raise ValueError("Expected 1 to 128 records")
         try:
             with self.sql:
-                keys = [self._reserve(r.get("record_id"), r.get("metadata", {}))
-                        for r in records]
+                keys = [None] * len(records)
+                order = sorted(range(len(records)),
+                               key=lambda i: records[i].get("record_id") is None)
+                for i in order:
+                    row = records[i]
+                    keys[i] = self._reserve(row.get("record_id"), row.get("metadata", {}))
                 slots = self.engine.add_batch([r["vector"] for r in records])
                 for key, slot in zip(keys, slots):
                     self._assign(key, slot)
