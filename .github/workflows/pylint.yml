@@ -20,6 +20,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --all-groups
 
+      - name: Check playground JavaScript
+        run: |
+          for file in playground/static/*.js; do
+            node --input-type=module --check < "$file"
+          done
+
       - name: Run isolated tests
         run: make test
 

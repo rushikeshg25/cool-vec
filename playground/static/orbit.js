@@ -66,7 +66,10 @@ async function search() {
     notice.textContent = data.hits.every(row => row.distance === 1)
       ? 'No overlap. Try another word or add a world.' : '';
   } catch {
-    if (current === generation) notice.textContent = 'Search failed. Check your query and provider.';
+    if (current === generation) {
+      for (const id of ['map','count','results','stats','tokens','vector']) $(id).replaceChildren();
+      notice.textContent = 'Search failed. Check your query and provider.';
+    }
   }
 }
 
