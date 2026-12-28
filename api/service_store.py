@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 
 from sqlalchemy import inspect
@@ -35,14 +36,25 @@ def preflight(session, path, verified_id):
     return None
 
 
+def storage_settings():
+    """Read conservative service defaults before opening any database."""
+    capacity = int(os.getenv("VEC_DB_CAPACITY", "100000"))
+    grow = os.getenv("VEC_DB_GROW", "false").lower()
+    if not 1 <= capacity <= 2**31 - 1 or grow not in ("true", "false"):
+        raise ValueError("Invalid VEC_DB_CAPACITY or VEC_DB_GROW")
+    return {"capacity": capacity, "grow": grow == "true"}
+
+
 @contextmanager
-def service_store(sql, path, identity, *, capacity=100_000, verified_id=None):
+def service_store(  # pylint: disable=too-many-arguments
+    sql, path, identity, *, capacity=100_000, verified_id=None, grow=False
+):
     """Only initialize both sides automatically for a fresh installation."""
     path = Path(path)
     with Session(sql) as session:
         expected = preflight(session, path, verified_id)
     with VecDB(path, dim=identity["dimension"], capacity=capacity,
-               space="cosine", identity=identity, defer_index=True) as store:
+               space="cosine", identity=identity, defer_index=True, grow=grow) as store:
         actual = store.wal.binding["id"]
         if expected != actual and (expected is not None or not store.store.created):
             raise RuntimeError("Vector dataset changed during startup")
