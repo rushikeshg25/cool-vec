@@ -159,12 +159,13 @@ def calculate_distance(
     return {"distance": distance}
 
 @router.post("/similarity")
-def get_k_similar_vectors(
+def get_k_similar_vectors(  # pylint: disable=too-many-arguments
     vec_id: int,
     k: int = Query(default=5, ge=1, le=100),
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
+    *, approximate: bool = False,
 ):
     """Find k most similar vectors to a given vector ID."""
     owned(db, current_user.id, vec_id)
@@ -172,8 +173,9 @@ def get_k_similar_vectors(
         Metadata.user_id == current_user.id
     ).distinct().yield_per(512)
     try:
-        results = vdb.exact(vdb.get(vec_id), k, (row.vec_id for row in candidates),
-                            exclude=vec_id, metric=current_user.distance_algo)
+        rank = vdb.filtered_search if approximate else vdb.exact
+        results = rank(vdb.get(vec_id), k, (r.vec_id for r in candidates if r.vec_id != vec_id),
+                       metric=current_user.distance_algo)
     except IndexError as exc:
         raise HTTPException(status_code=404, detail="Vector not found") from exc
     except ValueError as exc:
@@ -198,6 +200,7 @@ def get_k_similar_vectors(
 
 class SearchRequest(BaseModel, extra="forbid"):
     """Exactly one query source and optional owner-scoped predicates."""
+    approximate: bool = False
     vector: list[float] | None = Field(default=None, min_length=1, max_length=65536)
     text: str | None = Field(default=None, min_length=1, max_length=32768, pattern=r"\S")
     k: int = Field(default=5, ge=1, le=100)
@@ -237,8 +240,8 @@ def query_vectors(
         eligible = eligible.filter(Metadata.text.startswith(req.text_prefix, autoescape=True))
     candidates = eligible.with_entities(Metadata.vec_id).yield_per(512)
     try:
-        matches = vdb.exact(query, req.k, (row.vec_id for row in candidates),
-                            metric=metric)
+        rank = vdb.filtered_search if req.approximate else vdb.exact
+        matches = rank(query, req.k, (row.vec_id for row in candidates), metric=metric)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid query vector") from exc
     selected = {m["id"]: m for m in matches
