@@ -108,7 +108,7 @@ function update(delay = 0) {
       ranked = hits;
       busy(false);
       choose(0);
-      $('status').textContent = 'Top match is ' + ranked[0].name + '. ' + $('reason').textContent;
+      $('status').textContent = $('badge').textContent + '. ' + ranked[0].name + '. ' + $('reason').textContent;
     } catch {
       if (!controller.signal.aborted) showError('Could not reach Cool Vec. Check the local server and retry.', true);
     }
@@ -176,8 +176,12 @@ function choose(index) {
   const differences = hit.vector.map((v, i) => v - vector[i]);
   $('dish').textContent = hit.name;
   $('badge').hidden = $('cover').hidden = false;
-  const tied = ranked[0].distance === ranked[1].distance && hit.distance === ranked[0].distance;
-  $('badge').textContent = tied ? 'Tied for first' : index ? 'Rank ' + (index + 1) + ' of 12' : 'Top match';
+  const tied = ranked[index - 1]?.rank === hit.rank || ranked[index + 1]?.rank === hit.rank;
+  if (hit.rank === 1) {
+    $('badge').textContent = tied ? 'Tied for first' : 'Top match';
+  } else {
+    $('badge').textContent = tied ? 'Tied at #' + hit.rank : 'Rank ' + hit.rank + ' of 12';
+  }
   photo($('cover'), hit.id);
   if (changed && !reducedMotion.matches) {
     $('cover').animate([{opacity: 0.5, scale: 1.05}, {opacity: 1, scale: 1}], {duration: 230});
@@ -207,7 +211,7 @@ function drawMenu() {
     const image = element('span', undefined, 'photo');
     photo(image, hit.id);
     const frame = element('span', undefined, 'thumb');
-    frame.append(image, element('span', '#' + (i + 1), 'rank'));
+    frame.append(image, element('span', '#' + hit.rank, 'rank'));
     tile.append(frame, element('b', hit.name),
       element('small', rule.label + ' ' + rule.score(hit.distance)));
     tile.onclick = () => {
@@ -291,12 +295,21 @@ async function runComparison() {
       $(path + '-list').replaceChildren(...result[path].hits.map(({id}) => {
         const shared = other.hits.some(row => row.id === id);
         const name = variations ? names.get(Math.floor(id/100)) + ' #' + (id%100+1) : names.get(id);
+        if (result.tied.includes(id)) return element('li', name + ' (tied)');
         return element('li', name + (shared ? '' : ' (different)'), shared ? '' : 'miss');
       }));
     }
-    $('agreement').textContent = result.shared + ' of 5 results in common. ' +
-      (result.shared === 5 ? 'Both found the same set this time. HNSW can miss neighbors on other searches.'
-        : 'HNSW returned a different set. A wider graph search can help, but it can take longer.');
+    let explanation;
+    if (result.shared === 5) {
+      explanation = 'Both found the same set this time. HNSW can miss neighbors on other searches.';
+    } else if (result.shared + result.tied.length / 2 === 5) {
+      explanation = 'Both found equally good results. The different choices have tied scores.';
+    } else {
+      explanation = 'HNSW missed a better match. ';
+      if (result.tied.length) explanation += 'Tied choices count as equally good. ';
+      if (variations && breadth === 5) explanation += 'Try widening the graph search.';
+    }
+    $('agreement').textContent = result.shared + ' of 5 results in common. ' + explanation.trim();
   } catch {
     if (!controller.signal.aborted) $('agreement').textContent = 'Comparison failed. Check the local server and try again.';
   }

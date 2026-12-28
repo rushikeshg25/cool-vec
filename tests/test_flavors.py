@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from playground.app import app
+from vec_db import VecDB
 
 
 def test_comparison_control():
@@ -65,6 +66,38 @@ def test_real_overlap(client):
         graph = {r["id"] for r in result["graph"]["hits"]}
         assert result["count"] == 1200 and len(exact) == len(graph) == 5
         assert result["shared"] == len(exact & graph)
+        assert result["tied"] == []
+
+
+def test_equal_scores(client):
+    """When all scores are zero, any five dishes form a valid top five."""
+    payload = {"vector": [0]*4, "metric": "dot"}
+    menu = client.post("/flavors", json=payload).json()
+    assert len(menu) == 12
+    assert {row["rank"] for row in menu} == {1}
+    result = client.post("/compare", json=payload).json()
+    exact = {r["id"] for r in result["exact"]["hits"]}
+    graph = {r["id"] for r in result["graph"]["hits"]}
+    assert result["shared"] == len(exact & graph)
+    assert set(result["tied"]) == exact ^ graph
+
+
+def test_tied_ranks(client):
+    """Two dishes at the same heat share second place. The next is fourth."""
+    menu = client.post("/flavors", json={"vector": [1, 0, 0, 0], "metric": "dot"}).json()
+    assert [row["rank"] for row in menu[:4]] == [1, 2, 2, 4]
+
+
+def test_tie_does_not_hide_a_miss(client, monkeypatch):
+    """Two alternatives tying for fifth cannot replace a missing first place."""
+    def skip_first_and_fifth(db, vector, k):
+        return db.exact(vector, k, eligible=[4, 5, 1, 7, 8])
+
+    monkeypatch.setattr(VecDB, "search", skip_first_and_fifth)
+    result = client.post("/compare", json={"vector": [1, 1, 0, 0], "metric": "dot"}).json()
+    assert result["shared"] == 3
+    assert len(result["tied"]) == 2
+    assert set(result["tied"]) in ({3, 7}, {3, 8})
 
 
 @pytest.mark.parametrize("path", ["/flavors", "/compare"])

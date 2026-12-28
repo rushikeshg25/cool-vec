@@ -14,10 +14,13 @@ Cool Vec searches the ratings for heat, sweetness, tang and crunch.
 2. Lower Crunch from 8 to 2. Chili ramen moves to first place.
    Click any menu result to compare it with your preferences.
 3. The menu uses an exact scan. Change the scoring rule above the menu to
-   compare absolute gaps (Euclidean), proportions (cosine) or weighted
-   intensity (dot product). The last two display higher-is-better scores.
+   compare straight-line distance (Euclidean), proportions (cosine) or
+   weighted intensity (dot product). The last two display higher-is-better
+   scores. Dishes with equal scores share the same rank.
 4. Open **Compare searches** and select **Try a harder example**. Compare
    the top five exact and HNSW results, then widen the graph search.
+   The overlap counts matching IDs. When different choices tie for fifth,
+   the demo labels them as equally good after checking their exact scores.
    The larger dataset uses 100 seeded variations per dish. The comparison
    uses a small graph with M=4, construction ef=40 and search ef=5 or 50.
    Each timing is the median of nine warm searches on the temporary index.

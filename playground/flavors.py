@@ -1,4 +1,5 @@
 """Explain nearest neighbors using four human-readable dimensions."""
+from math import isclose
 from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns
@@ -55,8 +56,11 @@ def rank(taste):
         with VecDB(directory, 4, len(MENU), SPACES[taste.metric]) as db:
             db.add_batch([vector for _, vector in MENU])
             hits = db.exact(taste.vector, len(MENU))
-    return [{**hit, "name": MENU[hit["id"]][0], "vector": MENU[hit["id"]][1]}
-            for hit in hits]
+    positions = {}
+    for position, hit in enumerate(hits, 1):
+        hit["name"], hit["vector"] = MENU[hit["id"]]
+        hit["rank"] = positions.setdefault(hit["distance"], position)
+    return hits
 
 
 def _recipes(variations):
@@ -79,6 +83,18 @@ def _measure(search, vector):
     return {"hits": hits, "ms": median(samples) / 1_000_000}
 
 
+def _tied_ids(exact, graph, shared):
+    """Pair equally good substitutions at the cutoff, one for one."""
+    cutoff = exact[-1]["distance"]
+
+    def alternatives(hits):
+        return [hit["id"] for hit in hits if hit["id"] not in shared
+                and isclose(hit["distance"], cutoff, rel_tol=1e-12, abs_tol=1e-15)]
+
+    pairs = zip(alternatives(exact), alternatives(graph))
+    return [label for pair in pairs for label in pair]
+
+
 def compare(taste):
     """Measure both paths on the same index and count shared labels at k=5."""
     rows = _recipes(taste.variations)
@@ -91,5 +107,9 @@ def compare(taste):
                 db.add_batch(rows[start:start+100])
             exact = _measure(db.exact, taste.vector)
             graph = _measure(db.search, taste.vector)
-    overlap = {r["id"] for r in exact["hits"]} & {r["id"] for r in graph["hits"]}
-    return {"count": len(rows), "exact": exact, "graph": graph, "shared": len(overlap)}
+            graph_ids = {hit["id"] for hit in graph["hits"]}
+            shared = graph_ids.intersection(hit["id"] for hit in exact["hits"])
+            # Recheck alternatives outside the timer with the same precision as the scan.
+            alternatives = db.exact(taste.vector, TOP, eligible=graph_ids - shared)
+    return {"count": len(rows), "exact": exact, "graph": graph, "shared": len(shared),
+            "tied": _tied_ids(exact["hits"], alternatives, shared)}
