@@ -16,6 +16,10 @@ from .exact import top_k
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
 
+class CapacityError(RuntimeError):
+    """The current layout cannot accommodate a write."""
+
+
 class VecDB:  # pylint: disable=too-many-instance-attributes
     """High-level orchestrator: embedder + VecStore + HNSW index."""
 
@@ -185,7 +189,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if required <= self.store.capacity:
             return
         if not isinstance(self.store, Segments):
-            raise RuntimeError("Insufficient vector capacity")
+            raise CapacityError("Insufficient vector capacity")
         try:
             self.store.reserve(required)
             self.hnsw.index.resize_index(self.store.capacity)

@@ -402,3 +402,12 @@ Fresh standalone stores default to cosine. Reopening without `space` uses the
 metric in the WAL position. Supply the original metric explicitly to adopt
 an older verified log. Conflicting metrics require a separate conversion
 into a new store. Rebuilding an index never changes the stored metric.
+
+### Service readiness and write failures
+
+`GET /ready` checks the writer and SQL binding with a one-second response
+deadline. A closed engine or an unavailable database returns 503. Restore
+storage and restart the worker to recover a closed writer. Docker uses this
+endpoint. Invalid input returns 422. A 507 capacity error occurs before
+commit. A 507 disk error or 503 storage failure can follow a committed write.
+Check the outcome before retrying to avoid duplicates.
