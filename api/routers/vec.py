@@ -249,6 +249,8 @@ def get_k_similar_vectors(  # pylint: disable=too-many-arguments
 class SearchRequest(BaseModel, extra="forbid"):
     """Exactly one query source and optional owner-scoped predicates."""
     approximate: bool = False
+    strategy: Literal["exact", "hnsw", "ivf_flat"] | None = None
+    nprobe: int | None = Field(default=None, strict=True, ge=1, le=16)
     metric: DistanceMetric | None = None
     weights: list[Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]] | None = Field(
         default=None, min_length=1, max_length=65536)
@@ -267,7 +269,19 @@ class SearchRequest(BaseModel, extra="forbid"):
         """Reject ambiguous requests before calling the provider."""
         if (self.vector is None) == (self.text is None):
             raise ValueError("Provide exactly one of text or vector")
+        if self.approximate and self.strategy not in (None, "hnsw"):
+            raise ValueError("Choose either strategy or the approximate shortcut")
+        if self.nprobe is not None and self.strategy != "ivf_flat":
+            raise ValueError("nprobe applies only to IVF-Flat")
         return self
+
+    def rank(self, store, query, candidates, metric):
+        """Apply the authenticated caller's eligible IDs to every strategy."""
+        if self.strategy == "ivf_flat":
+            return store.ivf_search(query, self.k, candidates, metric=metric,
+                                    nprobe=self.nprobe or 2)
+        rank = store.filtered_search if self.approximate or self.strategy == "hnsw" else store.exact
+        return rank(query, self.k, candidates, metric=metric, weights=self.weights)
 
 
 @router.post("/query")
@@ -279,7 +293,12 @@ def query_vectors(
     embedder=Depends(get_embedder),
 ):
     """Search eligible records without inserting the query."""
-    user_id, metric = current_user.id, req.metric or current_user.distance_algo
+    user_id = current_user.id
+    metric = req.metric or current_user.distance_algo or DistanceMetric.COSINE
+    if req.strategy == "ivf_flat" and (
+        req.weights is not None or metric not in (DistanceMetric.EUCLIDEAN, DistanceMetric.COSINE)
+    ):
+        raise HTTPException(422, "IVF-Flat supports unweighted Euclidean or cosine distance")
     if req.weights is not None and (
         metric not in (DistanceMetric.EUCLIDEAN, DistanceMetric.WEIGHTED_EUCLIDEAN)
         or len(req.weights) != vdb.dim or not any(req.weights)
@@ -296,9 +315,7 @@ def query_vectors(
         eligible = eligible.filter(Metadata.text.startswith(req.text_prefix, autoescape=True))
     candidates = eligible.with_entities(Metadata.vec_id).yield_per(512)
     try:
-        rank = vdb.filtered_search if req.approximate else vdb.exact
-        matches = rank(query, req.k, (row.vec_id for row in candidates),
-                       metric=metric, weights=req.weights)
+        matches = req.rank(vdb, query, (row.vec_id for row in candidates), metric)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid query vector") from exc
     selected = {m["id"]: m for m in matches

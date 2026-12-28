@@ -250,3 +250,13 @@ def test_weight_override(records):
     assert [m["distance"] for m in vec.query_vectors(req, *args)] == [0, 2]
     with pytest.raises(HTTPException):
         vec.query_vectors(vec.SearchRequest(text="ice", weights=[1]), *args)
+
+
+def test_ivf_query(records):
+    """Even a single eligible owner row must be found by broadening probes."""
+    args = (records.user, records.db, records.store)
+    request = vec.SearchRequest(vector=[1, 0], strategy="ivf_flat", ids=[1, 2], nprobe=1)
+    assert vec.query_vectors(request, *args) == [{"id": 2, "distance": 1, "text": "2"}]
+    for kwargs in ({"strategy": "ivf_flat", "approximate": True}, {"nprobe": 2}):
+        with pytest.raises(ValueError):
+            vec.SearchRequest(vector=[1, 0], **kwargs)

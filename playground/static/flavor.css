@@ -218,3 +218,9 @@ dialog:has(.duel) {width:min(95vw,680px)}
 #weights output {float:right;color:var(--dark)}
 #weights input {display:block;width:100%;margin:6px 0;accent-color:var(--tone)}
 @media(max-width:680px) {#weights {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.method,#clusters label {display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:650;margin-top:14px}
+.method select {background:var(--paper);border:1px solid var(--line);padding:8px;border-radius:10px}
+#clusters {padding:1px 16px 14px;background:var(--paper);border-radius:14px;margin-top:14px}
+#probe {width:100%;margin:10px 0 0;accent-color:#168267}
+#probe-count {color:#09654e}
