@@ -85,3 +85,15 @@ def test_reuse_quarantined_graph(tmp_path, monkeypatch):
         assert events == ["_load_index"] + (["_rebuild", "_save_index"] if rebuild else [])
         if not rebuild:
             (path / "hnsw.index").write_bytes(b"invalid")
+
+
+def test_filtered_native(tmp_path):
+    """Skip 128 closer labels while traversing the graph and exclude orphans."""
+    with VecDB(tmp_path, 2, 260) as db:
+        db.add_batch([[1, 0]]*128)
+        db.add_batch([[0, 1]]*128)
+        db.add_batch([[1, 0], [1, 0]])
+        db.delete(256)
+        db.quarantine({257})
+        hits = db.filtered_search([1, 0], 10, range(128, 258))
+        assert len(hits) == 10 and all(128 <= h["id"] < 256 for h in hits)

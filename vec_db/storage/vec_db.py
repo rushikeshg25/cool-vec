@@ -304,6 +304,27 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
                       and i not in self.deleted and i not in self.uncommitted)
         return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size)
 
+    @serialized
+    def filtered_search(self, query, k, eligible, metric=None):
+        """Try matching graph space, with an exact fallback for small or sparse sets."""
+        space = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
+                 "ip": DistanceMetric.DOT_PRODUCT}[self.hnsw.space]
+        if metric is not None and metric != space:
+            return self.exact(query, k, eligible, metric=metric)
+        allowed = set(eligible).difference(self.deleted, self.uncommitted)
+        if len(allowed) >= max(128, 2*k):
+            row = validate_vector(query, self.dim, space == DistanceMetric.COSINE)
+            try:
+                labels, _ = self.hnsw.index.knn_query(
+                    row, k=2*k, filter=allowed.__contains__, num_threads=1)
+                pool = allowed.intersection(map(int, labels[0]))
+                if len(pool) >= k:
+                    allowed = pool
+            except RuntimeError:
+                # Native search can fail to fill k under a restrictive predicate.
+                pass
+        return self.exact(query, k, allowed, metric=metric)
+
     def _maybe_checkpoint(self):
         if self.wal.sequence - self.wal.base >= self.checkpoint_every:
             self.checkpoint()

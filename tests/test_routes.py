@@ -157,3 +157,11 @@ def test_provider_connection(engine, tmp_path):
             vec.add_batch(req, user, session, engine, provider)
         assert len(calls) == 1
     sql.dispose()
+
+
+def test_approximate_ownership(records):
+    """The graph path excludes global neighbors and the reference itself."""
+    args = (records.user, records.db, records.store)
+    assert vec.get_k_similar_vectors(0, 1, *args, approximate=True)[0]["id"] == 2
+    req = vec.SearchRequest(approximate=True, vector=[1, 0], ids=[1, 2])
+    assert [r["id"] for r in vec.query_vectors(req, *args)] == [2]
