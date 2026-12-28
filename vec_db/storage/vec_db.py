@@ -208,8 +208,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             self.close()
             raise
         if retired >= 0:
-            self.deleted.add(retired)
-            self._rebuild()
+            self._retire(retired, (vec, idx))
         else:
             try:
                 self.hnsw.add(vec, idx)
@@ -218,6 +217,19 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
                 raise
         self._maybe_checkpoint()
         return idx
+
+    def _retire(self, idx, replacement=None):
+        self.deleted.add(idx)
+        size = len(self.hnsw) + self.hnsw.retired
+        if size <= 16 or (self.hnsw.retired + 1) * 4 >= size:
+            self._rebuild()
+            return
+        try:
+            self.hnsw.retire(idx)
+            if replacement is not None:
+                self.hnsw.add(*replacement)
+        except (RuntimeError, ValueError, MemoryError, OSError):
+            self._rebuild()
 
     @serialized
     def delete(self, idx):
@@ -229,8 +241,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         except Exception:
             self.close()
             raise
-        self.deleted.add(idx)
-        self._rebuild()
+        self._retire(idx)
         self._maybe_checkpoint()
 
     @serialized
@@ -294,6 +305,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
 
     def _save_index(self):
         """Save the HNSW index to disk."""
+        if self.hnsw.retired:
+            self._rebuild()
         temp = self.db_path / "hnsw.index.tmp"
         self.hnsw.save(temp)
         if temp.stat().st_size != self.hnsw.index.index_file_size():
