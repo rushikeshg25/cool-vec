@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+from time import monotonic, time
 from typing import List
 
 import numpy as np
@@ -63,6 +64,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
 
         self.uncommitted = set()
         self.hnsw = None
+        self.last_rebuild_ms = None
+        self._allocation = (None, 0, 0)
         try:
             self._restore(space, identity, adopt_legacy)
             if not defer_index:
@@ -128,11 +131,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             return False
 
     def _rebuild(self):
+        start = monotonic()
         try:
             graph = self._graph(self.hnsw.space)
             for idx in sorted(self._live_ids()):
                 graph.add(self.store.get(idx), idx)
             self.hnsw = graph
+            self.last_rebuild_ms = 1000 * (monotonic() - start)
         except Exception:
             # The old graph may still expose retired or uncommitted labels.
             self.close()
@@ -206,6 +211,26 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         return {"capacity": self.store.capacity, "remaining": self.store.capacity - self.count,
                 "live": self.count - len(self.deleted) - len(self.uncommitted),
                 "grow": isinstance(self.store, Segments)}
+
+    @serialized
+    def stats(self):
+        """Collect aggregate writer statistics without accessing any row contents."""
+        segments = len(getattr(self.store, "parts", [self.store]))
+        cached, deadline, allocated = self._allocation
+        if cached != segments or deadline <= monotonic():
+            allocated = sum(p.stat().st_blocks * 512 for p in self.db_path.iterdir()
+                            if p.is_file() and not p.is_symlink())
+            self._allocation = (segments, monotonic() + 2, allocated)
+        snapshot = self.db_path / "hnsw.index"
+        marker = self.db_path / f"deleted-{self.wal.base}.json"
+        age = max(0, time() - marker.stat().st_mtime) if self.wal.base else None
+        return {**self.capacity_info(), "deleted": len(self.deleted),
+                "quarantined": len(self.uncommitted), "segments": segments,
+                "allocated_bytes": allocated,
+                "index_bytes": snapshot.stat().st_size if snapshot.exists() else 0,
+                "checkpoint_age_seconds": age, "checkpoint_sequence": self.wal.base,
+                "pending_mutations": self.wal.sequence - self.wal.base,
+                "pending_wal_bytes": self.wal.end, "last_rebuild_ms": self.last_rebuild_ms}
 
     def _reserve(self, size):
         required = self.count + size

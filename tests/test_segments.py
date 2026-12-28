@@ -76,3 +76,25 @@ def test_count_after_reserve(tmp_path):
             assert len(db) == sum(map(len, db.store.parts))
             with pytest.raises(IndexError):
                 db.get(len(db))
+
+
+def test_stats(tmp_path):
+    """Counters update on mutation and belong only to the current generation."""
+    catalog = Catalog(tmp_path, owner="a")
+    with catalog.create("notes", dim=2, capacity=1, grow=True) as docs:
+        assert docs.engine.stats()["checkpoint_age_seconds"] is None
+        docs.add([1, 0])
+        docs.add([0, 1])
+        docs.delete(0)
+        info = docs.engine.stats()
+        assert info["segments"] == 2 and info["deleted"] == info["live"] == 1
+        assert info["pending_wal_bytes"] > 0 and info["pending_mutations"] == 3
+        assert info["last_rebuild_ms"] >= 0 and info["allocated_bytes"] > 0
+        docs.checkpoint()
+    with catalog.open("notes") as docs:
+        info = docs.engine.stats()
+        assert info["checkpoint_age_seconds"] >= 0 and info["index_bytes"] > 0
+        assert not info["pending_wal_bytes"]
+    catalog.compact("notes")
+    with catalog.open("notes") as docs:
+        assert docs.engine.stats()["deleted"] == 0

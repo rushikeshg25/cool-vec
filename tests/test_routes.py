@@ -91,6 +91,7 @@ def test_insert_failure(records, monkeypatch, stage):
         vec.add_vector(vec.VecAddRequest(text="test"), records.user, session, store, embedder)
     committed = {row.vec_id for row in session.query(Metadata)}
     assert (3 in committed) == (stage == "response")
+    assert store.stats()["quarantined"] == int(stage != "response")
     assert {m["id"] for m in store.exact([1, 1])} == committed
 
 
