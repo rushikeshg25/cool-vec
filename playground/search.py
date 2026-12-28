@@ -19,7 +19,7 @@ class World(BaseModel):
 class Request(BaseModel):
     """A bounded scratch index, rebuilt independently on every request."""
     worlds: list[World] = Field(min_length=1, max_length=60)
-    query: str = Field(min_length=1, max_length=400)
+    query: str = Field(min_length=1, max_length=460)
     k: int = Field(default=5, ge=1, le=10)
     approximate: bool = False
 
