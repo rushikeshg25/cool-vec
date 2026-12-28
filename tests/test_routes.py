@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from api.routers import vec
-from vec_db import Metadata, User
+from vec_db import DistanceMetric, Metadata, User
 from vec_db.database import Base
 from vec_db.models import Dataset
 
@@ -226,3 +226,15 @@ def test_concurrent_retries(engine, tmp_path):
         assert [row["id"] for row in pool.map(insert, range(2))] == [0, 0]
     assert engine.count == 1
     sql.dispose()
+
+
+def test_score_override(records):
+    """A request override respects ownership, thresholds and the next request's default."""
+    args = (records.user, records.db, records.store)
+    metric = DistanceMetric.MANHATTAN
+    assert vec.calculate_distance(0, 2, *args, metric=metric)["distance"] == 2
+    assert vec.get_k_similar_vectors(0, 1, *args, metric=metric, approximate=True) == [
+        {"id": 2, "text": "2", "distance": 2}]
+    query = vec.SearchRequest(vector=[1, 0], metric="manhattan", max_distance=1)
+    assert [row["id"] for row in vec.query_vectors(query, *args)] == [0]
+    assert vec.calculate_distance(0, 2, *args)["distance"] == 1

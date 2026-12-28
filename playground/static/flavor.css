@@ -91,7 +91,20 @@ td:last-child {font-weight:670}
 .ranking {margin:34px 0 58px}
 .ranking-head {margin-bottom:18px}
 .ranking-head p {font-size:15px;margin-top:4px}
+.ranking-head,.actions {flex-wrap:wrap}
 .actions {gap:10px}
+#winners {margin:16px 0}
+.winner {width:100%;text-align:left;padding:10px 6px;gap:14px;border-bottom:1px solid var(--line)}
+.winner:hover {background:var(--paper)}
+.winner .thumb {width:55px;aspect-ratio:1;flex:none;border-radius:50%}
+.winner span {color:var(--muted);font-weight:500}
+.winner b {display:block;color:var(--ink);font-size:16px}
+.winner strong {margin-left:auto;font:750 20px var(--display)}
+@media(max-width:420px) {
+  .winner {gap:8px;font-size:12px}
+  .winner .thumb {width:36px}
+  .winner b {font-size:14px}
+}
 .metric {position:relative;display:flex;align-items:center;padding:0}
 .metric select {appearance:none;padding:10px 38px 10px 16px;border-radius:inherit}
 .metric svg {position:absolute;pointer-events:none;right:14px;width:15px}

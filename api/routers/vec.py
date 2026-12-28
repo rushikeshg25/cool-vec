@@ -178,12 +178,13 @@ def owned(db, user_id, *ids):
 
 
 @router.post("/distance")
-def calculate_distance(
+def calculate_distance(  # pylint: disable=too-many-arguments
     id1: int,
     id2: int,
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
+    *, metric: DistanceMetric | None = None,
 ):
     """Calculate the distance between two vector IDs."""
     try:
@@ -193,7 +194,7 @@ def calculate_distance(
     except IndexError as exc:
         raise HTTPException(status_code=404, detail="Vector not found") from exc
 
-    metric = current_user.distance_algo or DistanceMetric.COSINE
+    metric = metric or current_user.distance_algo or DistanceMetric.COSINE
     try:
         distance = get_distance(v1, v2, metric)
     except ValueError as exc:
@@ -207,7 +208,7 @@ def get_k_similar_vectors(  # pylint: disable=too-many-arguments
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
-    *, approximate: bool = False,
+    *, approximate: bool = False, metric: DistanceMetric | None = None,
 ):
     """Find k most similar vectors to a given vector ID."""
     owned(db, current_user.id, vec_id)
@@ -217,7 +218,7 @@ def get_k_similar_vectors(  # pylint: disable=too-many-arguments
     try:
         rank = vdb.filtered_search if approximate else vdb.exact
         results = rank(vdb.get(vec_id), k, (r.vec_id for r in candidates if r.vec_id != vec_id),
-                       metric=current_user.distance_algo)
+                       metric=metric or current_user.distance_algo)
     except IndexError as exc:
         raise HTTPException(status_code=404, detail="Vector not found") from exc
     except ValueError as exc:
@@ -243,6 +244,7 @@ def get_k_similar_vectors(  # pylint: disable=too-many-arguments
 class SearchRequest(BaseModel, extra="forbid"):
     """Exactly one query source and optional owner-scoped predicates."""
     approximate: bool = False
+    metric: DistanceMetric | None = None
     vector: list[float] | None = Field(default=None, min_length=1, max_length=65536)
     text: str | None = Field(default=None, min_length=1, max_length=32768, pattern=r"\S")
     k: int = Field(default=5, ge=1, le=100)
@@ -270,7 +272,7 @@ def query_vectors(
     embedder=Depends(get_embedder),
 ):
     """Search eligible records without inserting the query."""
-    user_id, metric = current_user.id, current_user.distance_algo
+    user_id, metric = current_user.id, req.metric or current_user.distance_algo
     query = req.vector
     if query is None:
         db.rollback()
