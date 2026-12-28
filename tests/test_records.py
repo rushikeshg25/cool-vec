@@ -83,3 +83,32 @@ def test_ranked_lookup_count(tmp_path):
         assert [m["id"] for m in docs.query([1, 0], 257, where={})] == keys
         assert len(statements) == 2
         assert all("attrs" not in stmt for stmt in statements)
+
+
+def test_pages_and_batches(tmp_path):
+    """Stable cursors survive physical changes and remain collection-local."""
+    catalog = Catalog(tmp_path, owner="a")
+    with catalog.create("notes", dim=2) as docs:
+        for key in [1, 0, "0", "a"]:
+            docs.add([1, 0], record_id=key)
+        page = docs.list_records(limit=2, fields=())
+        assert page == {"items": [{"id": "0"}, {"id": "a"}], "next": "a"}
+        docs.delete("a")
+        docs.replace(1, [0, 1])
+        docs.add([1, 0], record_id="A")
+        with pytest.raises(ValueError):
+            docs.list_records(limit=129)
+        with pytest.raises(ValueError):
+            docs.get_batch([1]*129)
+    catalog.compact("notes")
+    with catalog.open("notes") as docs:
+        last = docs.list_records(after=page["next"])
+        assert [r["id"] for r in last["items"]] == [0, 1] and last["next"] is None
+        statements = []
+        docs.sql.set_trace_callback(statements.append)
+        rows = docs.get_batch([1, "0", 0, "a", 1], fields=["vector"])
+        assert len(statements) == 1
+        assert rows[0]["vector"].tolist() == rows[4]["vector"].tolist() == [0, 1]
+        assert rows[1]["id"] == "0" and rows[2]["id"] == 0 and rows[3] is None
+    with Catalog(tmp_path, owner="b").create("notes", dim=2) as docs:
+        assert docs.get_batch([1, "0"]) == [None, None]

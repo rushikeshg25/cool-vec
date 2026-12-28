@@ -494,3 +494,15 @@ for two seconds or until growth. Index bytes measure the last on-disk graph.
 Checkpoint age measures time since the last durable rotation and is null
 before the first. Rebuild time covers the last successful rebuild in this
 process. Reads can wait for an active write or checkpoint.
+
+### Reading collection records
+
+Use `page = notes.list_records(limit=50)`, then pass `after=page["next"]`
+until next is None. Zero is a valid cursor. Pages follow lexical order of
+JSON-encoded IDs, so strings and integers stay distinct. The cursor is
+exclusive and survives compaction and deletion. Each page sees current
+records. New keys before the cursor are skipped. Use
+`notes.get_batch([0, "0", 0])` for ordered results with repeats and None
+for missing or deleted keys. Both calls allow 1–128 records. IDs always
+return. The default fields include metadata. Pass `fields=()` for IDs alone
+or `fields=("vector", "metadata")` to include copied NumPy vectors.
