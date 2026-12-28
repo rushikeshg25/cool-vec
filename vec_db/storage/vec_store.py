@@ -69,6 +69,7 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         self._mm = None
         self._arr = None
         self.closed = False
+        self.created = False
         self.lock = threading.RLock()
         self.owner = os.getpid()
         if dim <= 0 or not 0 < capacity <= 0xffffffff:
@@ -81,6 +82,7 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
                 self._fd = self.path.open("r+b")  # pylint: disable=consider-using-with
                 initialize = self._open_existing
             else:
+                self.created = True
                 initialize = self._create_new
             try:
                 fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

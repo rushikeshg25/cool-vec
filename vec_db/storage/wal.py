@@ -21,7 +21,8 @@ class Journal:
         self.pointer = directory / "wal.json"
         self.marker_digest = None
         if not self.pointer.exists():
-            if any(directory.glob("redo-*.log")) or any(directory.glob("deleted-*.json")):
+            if (not store.created or any(directory.glob("redo-*.log"))
+                    or any(directory.glob("deleted-*.json"))):
                 raise ValueError("Missing log commit position")
             self._publish(0, 0, 0, len(store))
         payload, checksum = json.loads(self.pointer.read_text("utf8"))
