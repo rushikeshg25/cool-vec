@@ -47,3 +47,7 @@ docker-run:
 		--env-file .env \
 		-v $(PWD)/data:/app/data \
 		cool-vec
+
+.PHONY: demo
+demo:
+	uv run --frozen python -m playground

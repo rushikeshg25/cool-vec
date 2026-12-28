@@ -1,5 +1,26 @@
 # Cool Vector DB
 
+## Try Orbit
+
+Run `make demo` with uv installed, then open [Orbit](http://127.0.0.1:8787).
+No SQL service, sign-in, model download or API key is required. Try **hot lava**,
+switch from Exact to HNSW, then tap a planet to search by example. Use
+**Add or edit** to edit the dataset. A fresh temporary Cool Vec index serves
+each query. Refreshing resets the atlas.
+
+The offline encoder uses TF-IDF, so shared words matter more than synonyms.
+To enable a second option in the source menu, set environment variables
+for the local server before starting it. Keep keys out of browser code and Git.
+
+- `ORBIT_API_KEY` enables OpenAI text-embedding-3-small.
+- `ORBIT_PROXY_PORT`, `ORBIT_PROXY_MODEL` and optionally `ORBIT_PROXY_KEY`
+  enable an embeddings-compatible local CLI proxy. It must accept batched
+  `POST /v1/embeddings` over HTTP on 127.0.0.1. Chat-only proxies won't work.
+
+Only selecting a provider sends text to it. Each search sends all descriptions
+and the query. A proxy can forward them upstream. Provider costs may apply.
+Run this demo on a trusted computer only. Keep it bound to loopback.
+
 ## Overview
 
 A high-performance, minimalist vector database implementation featuring custom binary storage, memory-mapped I/O, and HNSW-based approximate nearest neighbor search. This project is built with FastAPI for the API layer and PostgreSQL for metadata and user management.
