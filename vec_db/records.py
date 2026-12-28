@@ -201,6 +201,50 @@ class Collection:
         """Return an independent copy of the record attributes."""
         return json.loads(self._row(key)[1])
 
+    def _project(self, rows, fields):
+        fields = set(fields)
+        if fields - {"metadata", "vector"}:
+            raise ValueError("Expected metadata or vector")
+        slots = [row[1] for row in rows if row]
+        vectors = iter(self.engine.get_batch(slots)) if slots and "vector" in fields else None
+        results = []
+        for row in rows:
+            if row is None:
+                results.append(None)
+                continue
+            item = {"id": json.loads(row[0])}
+            if "metadata" in fields:
+                item["metadata"] = json.loads(row[2])
+            if vectors is not None:
+                item["vector"] = next(vectors).copy()
+            results.append(item)
+        return results
+
+    @serialized
+    def get_batch(self, ids, *, fields=("metadata",)):
+        """Return ordered records, including duplicates and None for missing keys."""
+        if not 1 <= len(ids) <= 128:
+            raise ValueError("Expected 1 to 128 IDs")
+        keys = [key_for(key) for key in ids]
+        marks = ",".join("?" for _ in keys)
+        rows = self.sql.execute(
+            f"SELECT key,slot,attrs FROM records WHERE slot IS NOT NULL AND key IN ({marks})",
+            keys)
+        found = {row[0]: row for row in rows}
+        return self._project([found.get(key) for key in keys], fields)
+
+    @serialized
+    def list_records(self, *, limit=50, after=None, fields=("metadata",)):
+        """Continue strictly after a typed public ID in canonical key order."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 128:
+            raise ValueError("Expected a page size from 1 to 128")
+        cursor = "" if after is None else key_for(after)
+        rows = self.sql.execute(
+            "SELECT key,slot,attrs FROM records WHERE key>? AND slot IS NOT NULL "
+            "ORDER BY key LIMIT ?", (cursor, limit + 1)).fetchall()
+        items = self._project(rows[:limit], fields)
+        return {"items": items, "next": items[-1]["id"] if len(rows) > limit else None}
+
     def _results(self, matches):
         results = []
         for block in batched(matches, 256):
