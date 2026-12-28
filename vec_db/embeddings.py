@@ -1,4 +1,5 @@
 """Embedding providers for vector generation."""
+from itertools import batched
 import hashlib
 import os
 import random
@@ -54,7 +55,7 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
         if not api_key:
             raise ValueError("GOOGLE_API_KEY not found. Set it in your .env file.")
 
-        self.client = genai.Client(api_key=api_key)
+        self.client = genai.Client(api_key=api_key, http_options={"timeout": 20000})
 
     @property
     def identity(self):
@@ -71,6 +72,18 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             contents=text,
         )
         return list(result.embeddings[0].values)
+
+
+    def embed_batch(self, texts):
+        """Preserve input order and reject incomplete chunks before publication."""
+        rows = []
+        for chunk in batched(texts, 32):
+            result = self.client.models.embed_content(model=self.model, contents=list(chunk))
+            if not result.embeddings or len(result.embeddings) != len(chunk):
+                raise ValueError("Incomplete embedding batch")
+            rows.extend(list(entry.values) for entry in result.embeddings)
+        return rows
+
 
 def configured_embedder():
     """Select the demo fixture only by explicit opt-in."""

@@ -194,12 +194,17 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.get(idx)
         return self._append(vec, int(idx))
 
+    @serialized
+    def check_capacity(self, size):
+        """Reject an impossible write without provisioning or reserving slots."""
+        if self.count + size > self.store.capacity and not isinstance(self.store, Segments):
+            raise CapacityError("Insufficient vector capacity")
+
     def _reserve(self, size):
         required = self.count + size
         if required <= self.store.capacity:
             return
-        if not isinstance(self.store, Segments):
-            raise CapacityError("Insufficient vector capacity")
+        self.check_capacity(size)
         try:
             self.store.reserve(required)
             self.hnsw.index.resize_index(self.store.capacity)
