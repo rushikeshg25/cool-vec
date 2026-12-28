@@ -51,3 +51,12 @@ def test_upgraded_constraints(metadata_sql):
     upgrade_connection(conn)
     with pytest.raises(IntegrityError), conn.begin_nested():
         conn.execute(text("INSERT INTO metadata VALUES (1,1),(2,1)"))
+
+
+def test_duplicate_legacy(metadata_sql):
+    """Duplicate labels must also stop the PostgreSQL upgrade."""
+    metadata_sql.execute(text("CREATE TABLE metadata(user_id integer, vec_id integer)"))
+    metadata_sql.execute(text("INSERT INTO metadata VALUES (1,3),(2,3)"))
+    with pytest.raises(ValueError, match="Duplicate"):
+        upgrade_connection(metadata_sql)
+    assert not inspect(metadata_sql).get_indexes("metadata")
