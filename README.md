@@ -439,3 +439,22 @@ Collection metadata and filters accept JSON objects with string keys at every
 level and finite numbers. Filters require every selected top-level key to exist.
 Null matches only null. Booleans differ from numbers, while 0 and 0.0 compare
 equal. Nested objects match exactly regardless of key order. Array order matters.
+
+### Offline backup and restore
+
+Stop the writer and all SQL clients first. Use private, trusted storage with
+room for a full copy (including sparse capacity). For a closed collection run
+`python -m vec_db.backup export ROOT/collections/OWNER/NAME BUNDLE`, then
+`python -m vec_db.backup restore BUNDLE ROOT/collections/OWNER/NEWNAME`.
+Use new directories with existing parents. Keep bundles outside Git.
+
+For a service, append `--service` to both commands and use the service data
+directory in place of the collection. Set DB_URI to the source on export
+and a **fresh empty** database on restore. Set COOL_VEC_BACKUP_KEY for both
+commands to the same private Fernet key generated once with
+`python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`.
+Store it separately. User password hashes and SQL metadata are encrypted.
+Vectors and collection files are plaintext. Checksums detect accidental
+damage, not malicious changes. Restore only trusted backups. SQL commit
+and directory rename cannot be atomic together. After an interrupted restore
+use new empty targets. Verify readiness and sample queries before cutover.
