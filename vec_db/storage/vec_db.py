@@ -178,7 +178,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     def replace(self, idx, vec):
         """Replace an embedded record and return its new physical ID."""
         self.get(idx)
-        return self._append(vec, idx)
+        return self._append(vec, int(idx))
 
     def _reserve(self, size):
         required = self.count + size
@@ -219,6 +219,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     def delete(self, idx):
         """Persist a logical deletion without reusing the row number."""
         self.get(idx)
+        idx = int(idx)
         try:
             self.wal.append(-1, idx, None)
         except Exception:
