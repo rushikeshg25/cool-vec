@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 from vec_db import get_db, Metadata, DistanceMetric, get_distance
 from vec_db.storage import VecDB
+from vec_db.models import Dataset
 from ..auth import get_current_user
 
 router = APIRouter(prefix="/vec", tags=["vec"])
@@ -25,6 +26,8 @@ def get_embedder(request: Request):
 def reconcile(db, vdb):
     """SQL is the visibility authority for a service-owned data directory."""
     with vdb.lock:
+        if db.query(Dataset.dataset_id).scalar() != vdb.wal.binding["id"]:
+            raise RuntimeError("Vector dataset mismatch")
         committed = [row.vec_id for row in db.query(Metadata.vec_id)]
         ids = set(committed)
         if len(ids) != len(committed) or any(i < 0 or i >= vdb.count for i in ids):
