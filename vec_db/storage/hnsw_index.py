@@ -24,6 +24,7 @@ class HNSWIndex:
 
         self.index = hnswlib.Index(space=space, dim=dim)
         self.index.init_index(max_elements=capacity, M=m, ef_construction=ef_construction)
+        self.retired = 0
         self.ef = ef
         self.index.set_ef(ef)
 
@@ -39,8 +40,13 @@ class HNSWIndex:
     def search(self, query_vec: np.ndarray, k: int = 5) -> Tuple[np.ndarray, np.ndarray]:
         """Perform a nearest-neighbor search for a query vector."""
         q = np.ascontiguousarray(query_vec, dtype=np.float32).reshape(1, -1)
-        ids, distances = self.index.knn_query(q, k=min(k, self.index.get_current_count()))
+        ids, distances = self.index.knn_query(q, k=min(k, len(self)))
         return ids[0], distances[0]
+
+    def retire(self, idx):
+        """Remove a label without recycling its physical slot."""
+        self.index.mark_deleted(idx)
+        self.retired += 1
 
     def save(self, path: str):
         """Save the HNSW index to a file."""
@@ -55,7 +61,8 @@ class HNSWIndex:
         restored.load_index(str(path), max_elements=self.capacity)
         restored.set_ef(self.ef)
         self.index = restored
+        self.retired = 0
 
     def __len__(self):
         """Return the number of elements in the HNSW index."""
-        return self.index.get_current_count()
+        return self.index.get_current_count() - self.retired

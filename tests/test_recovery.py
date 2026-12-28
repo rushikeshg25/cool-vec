@@ -34,3 +34,27 @@ def test_rebuild(engine, tmp_path, damage):
     assert reopened.search([0, 1]) == [{"id": 1, "distance": 0.0}]
     assert index.exists() and manifest.exists()
     reopened.close()
+
+
+def test_retire(tmp_path, monkeypatch):
+    """Bound tombstones, recover native errors and publish only live labels."""
+    with VecDB(tmp_path, 2, 32) as db:
+        db.add_batch([[i, 1] for i in range(20)])
+        graph = db.hnsw
+        db.delete(0)
+        db.replace(1, [5, 2])
+        assert db.hnsw is graph and graph.retired == 2
+        assert {m["id"] for m in db.search([0, 1], 100)} == set(range(2, 21))
+
+        def fail(_idx):
+            raise RuntimeError("native error")
+
+        monkeypatch.setattr(graph, "retire", fail)
+        db.delete(2)
+        assert db.hnsw is not graph
+        db.delete(3)
+        db.checkpoint()
+        assert not db.hnsw.retired
+        db.delete(4)
+    with VecDB(tmp_path, 2, 32) as db:
+        assert set(db.hnsw.index.get_ids_list()) == set(range(5, 21))
