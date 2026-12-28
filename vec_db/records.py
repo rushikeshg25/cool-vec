@@ -1,5 +1,6 @@
 """Collection-level record identities and metadata backed by local SQLite."""
 import json
+import math
 import sqlite3
 
 from .storage import VecDB
@@ -14,6 +15,32 @@ def key_for(value):
     if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**63:
         return str(value)
     raise ValueError("Expected a nonempty string or nonnegative integer ID")
+
+
+def validate_json(value):
+    """Reject lossy conversions such as numeric object keys and tuples."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if not isinstance(key, str):
+                raise ValueError("Metadata keys must be strings")
+            validate_json(child)
+    elif isinstance(value, list):
+        for child in value:
+            validate_json(child)
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("Expected a finite number")
+    elif value is not None and not isinstance(value, (int, str)):
+        raise ValueError("Expected JSON metadata")
+
+
+def equal(left, right):
+    """Use JSON types, including distinct boolean and numeric domains."""
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(equal(v, right[k]) for k, v in left.items())
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(equal(a, b) for a, b in zip(left, right))
+    return isinstance(left, bool) == isinstance(right, bool) and left == right
 
 
 class Collection:
@@ -85,6 +112,7 @@ class Collection:
     def _reserve(self, record_id, metadata):
         if not isinstance(metadata, dict):
             raise ValueError("Expected a metadata object")
+        validate_json(metadata)
         if record_id is None:
             record_id, = self.sql.execute("SELECT next FROM counter").fetchone()
             lookup = "SELECT 1 FROM records WHERE key=?"
@@ -193,11 +221,16 @@ class Collection:
     @serialized
     def query(self, vector, k=5, *, where=None, max_distance=None):
         """Match a conjunction of top-level metadata equality predicates."""
+        if where is not None and not isinstance(where, dict):
+            raise ValueError("Expected an object filter")
+        validate_json(where)
+
         def eligible():
             rows = self.sql.execute("SELECT slot,attrs FROM records WHERE slot IS NOT NULL")
             for slot, encoded in rows:
                 attrs = json.loads(encoded)
-                if not where or all(key in attrs and attrs[key] == v for key, v in where.items()):
+                if not where or all(key in attrs and equal(attrs[key], v)
+                                    for key, v in where.items()):
                     yield slot
 
         matches = self.engine.exact(vector, k, eligible())

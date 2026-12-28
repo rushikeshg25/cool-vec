@@ -51,3 +51,21 @@ def test_mixed_ids(tmp_path, reverse):
     with catalog.open("notes") as records:
         assert records.engine.count == 3
         assert records.add([2, 1]) == 2
+
+
+def test_json_types(tmp_path):
+    """Nested values retain their JSON types after reopening."""
+    catalog = Catalog(tmp_path, owner="a")
+    with catalog.create("notes", dim=2) as records:
+        bad = {"items": [{1: True, "1": False}]}
+        with pytest.raises(ValueError):
+            records.add([1, 0], metadata=bad)
+        with pytest.raises(ValueError):
+            records.add_batch([{"vector": [1, 0]}, {"vector": [1, 0], "metadata": bad}])
+        assert not records.engine.count
+        for value in (False, 0, None):
+            records.add([1, 0], metadata={"x": [{"v": value}]})
+        records.add([1, 0])
+    with catalog.open("notes") as records:
+        for i, value in enumerate([False, 0.0, None]):
+            assert [r["id"] for r in records.query([1, 0], where={"x": [{"v": value}]})] == [i]
