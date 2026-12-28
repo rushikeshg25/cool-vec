@@ -474,3 +474,12 @@ width × (4 × dimension + 4) bytes per new segment, plus the WAL, graph
 snapshot and a growing in-memory HNSW index. Allow extra RAM during rebuilds.
 Deletion never frees physical slots. Check store.capacity_info() for live
 rows and remaining provisioned slots. Fixed exhaustion returns 507.
+
+### Publishing
+
+After merging a stack, run Docker Publish from Actions on main once
+(`gh workflow run docker-publish.yml --ref main`). Ordinary pushes run CI only.
+Publication reruns both checks at the selected commit, pushes the full SHA
+tag, and promotes its digest to main and latest only while that commit is
+current. Retries reuse existing SHA tags. Push a vX.Y.Z tag for an explicit
+X.Y.Z image without moving latest. PR checks receive no registry credentials.
