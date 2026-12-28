@@ -3,6 +3,7 @@ from itertools import batched
 
 import numpy as np
 
+from ..distance import cosine_distances
 from ..types import DistanceMetric
 from .vec_store import validate_vector
 
@@ -15,10 +16,7 @@ def scores(rows, query, metric):
         return np.linalg.norm(rows - query, axis=1)
     if metric != DistanceMetric.COSINE:
         raise ValueError("Unknown distance metric")
-    norms = np.linalg.norm(rows, axis=1)
-    if (norms == 0).any():
-        raise ValueError("Cosine distance requires nonzero vectors")
-    return 1 - (rows @ query) / (norms * np.linalg.norm(query))
+    return cosine_distances(rows, query)
 
 
 def top_k(  # pylint: disable=too-many-arguments

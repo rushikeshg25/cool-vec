@@ -26,8 +26,25 @@ def get_distance(vec1, vec2, metric: DistanceMetric) -> float:
     if metric == DistanceMetric.DOT_PRODUCT:
         return -dot(left, right)
     if metric == DistanceMetric.COSINE:
-        scale = norm(left) * norm(right)
-        if not scale:
-            raise ValueError("Cosine distance requires nonzero vectors")
-        return 1 - dot(left, right) / scale
+        return float(cosine_distances(left[None, :], right)[0])
     raise ValueError(f"Unknown distance metric: {metric}")
+
+
+def cosine_distances(rows, query):
+    """Use half the squared chord near zero to avoid cancellation."""
+    norms = np.linalg.norm(rows, axis=1)
+    length = norm(query)
+    if not length or (norms == 0).any():
+        raise ValueError("Cosine distance requires nonzero vectors")
+    result = np.clip(1 - (rows @ query) / (norms * length), 0, 2)
+    near = (result < 1e-8) | (result > 2 - 1e-8)
+    if near.any():
+        selected = rows[near]
+        delta = selected / norms[near, None] - query / length
+        # Products of two stored float32 components are exact in float64.
+        pivot = np.argmax(np.abs(query))
+        parallel = (selected * query[pivot] == selected[:, pivot, None] * query).all(axis=1)
+        chord = np.sum(delta**2, axis=1) / 2
+        chord[parallel] = np.where(result[near][parallel] < 1, 0, 2)
+        result[near] = np.clip(chord, 0, 2)
+    return result
