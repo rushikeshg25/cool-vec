@@ -29,10 +29,10 @@ def top_k(  # pylint: disable=too-many-arguments
         raise ValueError("k and block_size must be positive")
     query = validate_vector(query, store.dim, metric == DistanceMetric.COSINE)
     query = query.astype(np.float64)
-    best = []
+    best = {}
     for ids in batched(candidates, block_size):
         rows = store.get_batch(list(ids)).astype(np.float64)
         distances = scores(rows, query, metric)
-        best.extend(zip(distances, ids))
-        best = sorted(best)[:k]
-    return [{"id": int(i), "distance": float(d)} for d, i in best]
+        best.update(zip(ids, distances))
+        best = dict(sorted(best.items(), key=lambda pair: (pair[1], pair[0]))[:k])
+    return [{"id": int(i), "distance": float(d)} for i, d in best.items()]
