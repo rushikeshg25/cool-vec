@@ -248,13 +248,15 @@ indexes. The destructive `make migrate` target is unrelated.
 
 From the checkout with Python 3.12+, NumPy 2 and hnswlib 0.8.0 installed,
 run this with no web server, SQL configuration or provider credentials.
+The example uses the ignored `data/example` directory. Use separate private
+storage outside the checkout for durable records. `make clean` removes `data/`.
 
 ```python
 from vec_db import VecDB
 
-with VecDB("local", dim=2, capacity=8) as store:
+with VecDB("data/example", dim=2, capacity=8) as store:
     store.add([0, 1])
-with VecDB("local", dim=2, capacity=8) as store:
+with VecDB("data/example", dim=2, capacity=8) as store:
     print(store.search([0, 1]))
 ```
 
