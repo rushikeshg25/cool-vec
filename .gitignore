@@ -235,3 +235,4 @@ records.db-*
 **/collections/*/*/current.json
 **/collections/*/*/current.json.tmp
 !/tests/fixtures/**
+metadata.enc
