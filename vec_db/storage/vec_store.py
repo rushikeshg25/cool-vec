@@ -44,7 +44,14 @@ def serialized(method):
         with self.lock:
             if self.closed:
                 raise RuntimeError("Database is closed")
-            return method(self, *args, **kwargs)
+            try:
+                return method(self, *args, **kwargs)
+            except BaseException as exc:
+                # Interrupts bypass ordinary rollback handlers. Invalidate the
+                # handle before releasing the lock, even between commit stages.
+                if not isinstance(exc, Exception):
+                    self.close()
+                raise
     return guarded
 
 

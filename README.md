@@ -196,6 +196,7 @@ Recovery reuses identical rows, appends missing rows and restores tombstones.
 Only a tail beyond the committed offset may be discarded. Corrupt committed
 frames or primary data require operator recovery. A failed write after publication
 can take effect on reopen. Reopen after I/O failures before retrying.
+A caught interrupt closes the handle. Reopen before reading or retrying a write.
 The HTTP service still requires committed SQL metadata for visibility.
 Back up the entire directory and SQL together with the writer stopped.
 
