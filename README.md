@@ -434,3 +434,8 @@ storage and restart the worker to recover a closed writer. Docker uses this
 endpoint. Invalid input returns 422. A 507 capacity error occurs before
 commit. A 507 disk error or 503 storage failure can follow a committed write.
 Check the outcome before retrying to avoid duplicates.
+
+Collection metadata and filters accept JSON objects with string keys at every
+level and finite numbers. Filters require every selected top-level key to exist.
+Null matches only null. Booleans differ from numbers, while 0 and 0.0 compare
+equal. Nested objects match exactly regardless of key order. Array order matters.
