@@ -1,0 +1,95 @@
+"""Explain nearest neighbors using four human-readable dimensions."""
+from statistics import median
+from tempfile import TemporaryDirectory
+from time import perf_counter_ns
+from typing import Annotated, Literal
+
+import numpy as np
+from pydantic import BaseModel, Field, model_validator
+
+from vec_db import VecDB
+
+# Illustrative ratings in the same order as the photos, row by row.
+# Each vector is [heat, sweetness, tang, crunch] on a 0–10 scale.
+MENU = (
+    ("Korean fried chicken", [8, 5, 3, 8]),
+    ("Chili ramen", [8, 2, 3, 2]),
+    ("Fish tacos", [4, 2, 7, 7]),
+    ("Pani puri", [6, 3, 8, 10]),
+    ("Dan dan noodles", [9, 3, 2, 4]),
+    ("Green papaya salad", [7, 5, 9, 7]),
+    ("Lemon meringue pie", [0, 8, 7, 3]),
+    ("Blueberry pancakes", [0, 9, 1, 1]),
+    ("Strawberry ice cream", [0, 9, 3, 0]),
+    ("Margherita pizza", [1, 3, 5, 4]),
+    ("Double cheeseburger", [2, 3, 3, 5]),
+    ("French fries", [0, 1, 1, 9]),
+)
+SPACES = {"euclidean": "l2", "cosine": "cosine", "dot": "ip"}
+TOP = 5
+
+
+class Taste(BaseModel, extra="forbid"):
+    """The query has exactly the same dimensions and scale as each dish."""
+    vector: list[Annotated[int, Field(strict=True, ge=0, le=10)]] = Field(
+        min_length=4, max_length=4)
+    metric: Literal["euclidean", "cosine", "dot"] = "euclidean"
+
+    @model_validator(mode="after")
+    def check_direction(self):
+        """A zero vector has no angle to compare."""
+        if self.metric == "cosine" and not any(self.vector):
+            raise ValueError("Raise at least one slider for cosine similarity.")
+        return self
+
+
+class Comparison(Taste):
+    """Only the optional comparison can build a larger scratch index."""
+    variations: bool = False
+    breadth: Literal[5, 50] = 5
+
+
+def rank(taste):
+    """Keep the original database labels when returning all twelve exact scores."""
+    with TemporaryDirectory() as directory:
+        with VecDB(directory, 4, len(MENU), SPACES[taste.metric]) as db:
+            db.add_batch([vector for _, vector in MENU])
+            hits = db.exact(taste.vector, len(MENU))
+    return [{**hit, "name": MENU[hit["id"]][0], "vector": MENU[hit["id"]][1]}
+            for hit in hits]
+
+
+def _recipes(variations):
+    rows = np.asarray([row for _, row in MENU], dtype="f")
+    if not variations:
+        return rows
+    # Each group of 100 has the same base dish. The fixed seed keeps comparisons fair.
+    rows = np.repeat(rows, 100, axis=0)
+    jitter = np.random.default_rng(21).uniform(-2, 2, rows.shape)
+    return np.clip(rows + jitter, 0, 10).astype("f")
+
+
+def _measure(search, vector):
+    hits = search(vector, TOP)
+    samples = []
+    for _ in range(9):
+        start = perf_counter_ns()
+        search(vector, TOP)
+        samples.append(perf_counter_ns() - start)
+    return {"hits": hits, "ms": median(samples) / 1_000_000}
+
+
+def compare(taste):
+    """Measure both paths on the same index and count shared labels at k=5."""
+    rows = _recipes(taste.variations)
+    settings = {"m": 4, "ef_construction": 40, "ef": taste.breadth}
+    with TemporaryDirectory() as directory:
+        with VecDB(directory, 4, len(rows), SPACES[taste.metric], index_settings=settings) as db:
+            # Fix insertion order so changing breadth doesn't also change the graph.
+            db.hnsw.index.set_num_threads(1)
+            for start in range(0, len(rows), 100):
+                db.add_batch(rows[start:start+100])
+            exact = _measure(db.exact, taste.vector)
+            graph = _measure(db.search, taste.vector)
+    overlap = {r["id"] for r in exact["hits"]} & {r["id"] for r in graph["hits"]}
+    return {"count": len(rows), "exact": exact, "graph": graph, "shared": len(overlap)}

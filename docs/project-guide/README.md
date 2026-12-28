@@ -1,12 +1,14 @@
 # Cool Vec project tour
 
-Start with [Orbit](../../README.md#try-orbit) for a visual search or
+Start with [Flavor Lab](../../README.md#try-flavor-lab) for a visual search or
 [run the HTTP example](../api-demo.md) for the authenticated path.
 
 1. [main.py](../../main.py) selects the 3072-dimensional Gemini or demo
    provider on import. The FastAPI lifespan opens the SQL-paired store and
    checkpoints on a clean shutdown. The demo fixture is deterministic random
-   data. Orbit uses a separate word-weighting encoder in a disposable index.
+   data. [Flavor Lab](../../playground/flavors.py) uses four visible ratings
+   and the embedded database. [Orbit](../../README.md#try-orbit) uses a
+   separate word-weighting encoder in a disposable index.
 2. [Service startup](../../api/service_store.py) checks dataset identity and
    [reconciles SQL](../../api/routers/vec.py) before graph restoration.
    Readiness checks SQL binding and local writer availability.

@@ -1,0 +1,349 @@
+const $ = id => document.getElementById(id);
+const flavors = ['Heat', 'Sweetness', 'Tang', 'Crunch'];
+const icons = ['heat', 'sweet', 'tang', 'crunch'];
+const initial = [7, 4, 3, 8];
+const rules = {
+  euclidean: {
+    name: 'Euclidean distance', label: 'Distance', column: 'Gap',
+    hint: 'Smaller gaps give a shorter distance. Zero is a perfect match.',
+    explain: 'Subtract each pair of ratings, square the differences, add them and take the square root. A large gap counts more than a small one.',
+    score: d => d.toFixed(2),
+  },
+  cosine: {
+    name: 'Cosine similarity', label: 'Cosine', column: 'Product',
+    hint: 'Higher is better. Matching proportions score 1, even at different intensities.',
+    explain: 'Multiply each pair and add the products. Divide by the lengths of the two vectors to compare their directions. Doubling all four preferences leaves the direction unchanged.',
+    score: d => (1 - d).toFixed(3),
+  },
+  dot: {
+    name: 'Dot product', label: 'Dot product', column: 'Product',
+    hint: 'Higher is better. High ratings on both sides boost the score.',
+    explain: 'Multiply each pair of ratings and add the products. A dish can score higher by being more intense than your target. A zero preference contributes nothing.',
+    score: d => String(-d),
+  },
+};
+const detail = $('detail');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let vector = initial.slice();
+let metric = 'euclidean';
+let ranked = [];
+let selected = null;
+let expanded = false;
+let challenge = false;
+let pending, timer, experiment;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+async function request(url, signal, extras = {}) {
+  const response = await fetch(url, {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Orbit': '1'},
+    body: JSON.stringify({vector, metric, ...extras}), signal,
+  });
+  if (!response.ok) throw new Error('Search unavailable');
+  return response.json();
+}
+
+const sliders = flavors.map((name, i) => {
+  const row = element('div', undefined, 'slider');
+  row.dataset.i = i;
+  row.innerHTML = `
+    <label for="slider${i}">
+      <svg class="icon" aria-hidden="true"><use href="#${icons[i]}"/></svg>
+      ${name} <output aria-hidden="true"></output><small aria-hidden="true">/10</small>
+    </label>
+    <input type="range" id="slider${i}" min="0" max="10" step="1">`;
+  const input = row.querySelector('input');
+  input.oninput = () => {
+    vector[i] = Number(input.value);
+    update(65);
+  };
+  $('sliders').append(row);
+  return input;
+});
+
+function drawVector() {
+  const digits = vector.map((value, i) => {
+    const slider = sliders[i];
+    slider.value = value;
+    slider.style.setProperty('--fill', value * 10 + '%');
+    slider.setAttribute('aria-valuetext', value + ' out of 10');
+    slider.parentNode.querySelector('output').value = value;
+    const number = element('b', value);
+    number.dataset.i = i;
+    number.title = flavors[i];
+    return number;
+  });
+  $('numbers').replaceChildren('[', ...digits, ']');
+}
+
+function busy(state) {
+  $('selection').setAttribute('aria-busy', String(state));
+  $('results').setAttribute('aria-busy', String(state));
+  $('results').inert = state;
+  $('math').disabled = $('compare').disabled = $('expand').disabled = state;
+}
+
+function update(delay = 0) {
+  clearTimeout(timer);
+  pending?.abort();
+  drawVector();
+  busy(true);
+  $('error').hidden = $('retry').hidden = true;
+  $('ranking-caption').textContent = rules[metric].hint;
+  if (metric === 'cosine' && !vector.some(Boolean)) {
+    showError('Cosine needs a direction. Raise any slider above zero or choose Euclidean distance.', false);
+    return;
+  }
+  const controller = new AbortController();
+  pending = controller;
+  timer = setTimeout(async () => {
+    try {
+      const hits = await request('/flavors', controller.signal);
+      if (controller.signal.aborted) return;
+      ranked = hits;
+      busy(false);
+      choose(0);
+      $('status').textContent = 'Top match is ' + ranked[0].name + '. ' + $('reason').textContent;
+    } catch {
+      if (!controller.signal.aborted) showError('Could not reach Cool Vec. Check the local server and retry.', true);
+    }
+  }, delay);
+}
+
+function showError(message, retry) {
+  ranked = [];
+  selected = null;
+  $('dish').textContent = 'No ranking yet';
+  $('reason').textContent = message;
+  $('error').textContent = retry ? 'The menu could not load.' : '';
+  $('status').textContent = message;
+  $('error').hidden = !retry;
+  $('retry').hidden = !retry;
+  $('selection').setAttribute('aria-busy', 'false');
+  $('results').setAttribute('aria-busy', 'false');
+  for (const id of ['results', 'breakdown', 'score', 'label']) $(id).replaceChildren();
+  $('expand').hidden = $('badge').hidden = $('cover').hidden = true;
+}
+
+function photo(node, id) {
+  node.style.setProperty('--x', (id % 3) * 50 + '%');
+  node.style.setProperty('--y', Math.floor(id / 3) * 100 / 3 + '%');
+}
+
+function reason(hit, differences) {
+  if (metric === 'cosine') {
+    return hit.distance < 1e-10 ? 'The four ratings are in the same proportions as yours.'
+      : 'Cosine compares the balance of flavors. Intensities can differ even when the score is close to 1.';
+  }
+  if (metric === 'dot') {
+    const products = hit.vector.map((v, i) => v * vector[i]);
+    const max = Math.max(...products);
+    if (!vector.some(Boolean)) return 'Your four zeros give every dish a score of zero. Raise a slider to break the tie.';
+    if (!max) return 'There are no flavors with positive ratings on both sides. All four products are zero.';
+    const i = products.indexOf(max);
+    return flavors[i] + ' contributes the most here. Your ' + vector[i] + ' times the dish’s ' +
+      hit.vector[i] + ' adds ' + max + ' points.';
+  }
+  const words = ['hotter', 'sweeter', 'tangier', 'crunchier'];
+  const equal = differences.filter(d => !d).length;
+  if (equal === 4) return 'All four ratings match your settings. The distance between these two vectors is zero.';
+  const main = Math.max(...differences.map(Math.abs));
+  const i = differences.findIndex(d => Math.abs(d) === main);
+  const points = main === 1 ? '1 point' : main + ' points';
+  const gap = differences[i] > 0 ? points + ' ' + words[i] : points + ' lower in ' + flavors[i].toLowerCase();
+  if (equal === 2) {
+    const same = flavors.filter((_, i) => !differences[i]);
+    const rest = flavors.filter((_, i) => differences[i]);
+    if (differences.filter(Boolean).every(d => d === differences[i])) {
+      return same[0] + ' and ' + same[1].toLowerCase() + ' match. ' + rest[0] + ' and ' +
+        rest[1].toLowerCase() + ' are each ' + points + (differences[i] > 0 ? ' higher.' : ' lower.');
+    }
+  }
+  return equal === 3 ? 'Three ratings match. This dish is ' + gap + ' than you asked for.'
+    : 'The biggest gap is ' + flavors[i].toLowerCase() + '. This dish is ' + gap + ' than your target.';
+}
+
+function choose(index) {
+  const hit = ranked[index];
+  const rule = rules[metric];
+  const changed = selected?.id !== hit.id;
+  selected = hit;
+  const differences = hit.vector.map((v, i) => v - vector[i]);
+  $('dish').textContent = hit.name;
+  $('badge').hidden = $('cover').hidden = false;
+  const tied = ranked[0].distance === ranked[1].distance && hit.distance === ranked[0].distance;
+  $('badge').textContent = tied ? 'Tied for first' : index ? 'Rank ' + (index + 1) + ' of 12' : 'Top match';
+  photo($('cover'), hit.id);
+  if (changed && !reducedMotion.matches) {
+    $('cover').animate([{opacity: 0.5, scale: 1.05}, {opacity: 1, scale: 1}], {duration: 230});
+  }
+  $('reason').textContent = reason(hit, differences);
+  $('column').textContent = rule.column;
+  $('breakdown').replaceChildren(...flavors.map((name, i) => {
+    const row = element('tr');
+    row.dataset.i = i;
+    const gap = Math.abs(differences[i]);
+    const last = metric === 'euclidean'
+      ? element('td', gap || '✓ 0', !gap ? 'same' : '')
+      : element('td', vector[i] * hit.vector[i]);
+    row.append(element('td', name), element('td', vector[i]), element('td', hit.vector[i]), last);
+    return row;
+  }));
+  $('label').textContent = rule.label;
+  $('score').textContent = rule.score(hit.distance);
+  drawMenu();
+}
+
+function drawMenu() {
+  const rule = rules[metric];
+  $('results').replaceChildren(...ranked.slice(0, expanded ? 12 : 6).map((hit, i) => {
+    const tile = element('button', undefined, 'tile');
+    tile.setAttribute('aria-pressed', String(hit.id === selected.id));
+    const image = element('span', undefined, 'photo');
+    photo(image, hit.id);
+    const frame = element('span', undefined, 'thumb');
+    frame.append(image, element('span', '#' + (i + 1), 'rank'));
+    tile.append(frame, element('b', hit.name),
+      element('small', rule.label + ' ' + rule.score(hit.distance)));
+    tile.onclick = () => {
+      choose(i);
+      const target = document.querySelector('.feature');
+      if (target.getBoundingClientRect().top < 0) {
+        target.scrollIntoView({behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'start'});
+      }
+      $('results').children[i].focus({preventScroll: true});
+      $('status').textContent = hit.name + '. ' + $('reason').textContent;
+    };
+    return tile;
+  }));
+  $('expand').hidden = false;
+  $('expand').setAttribute('aria-expanded', String(expanded));
+  $('expand').textContent = expanded ? 'Show top 6' : 'Show all 12 dishes';
+}
+
+function openTemplate(id) {
+  $('content').replaceChildren($(id).content.cloneNode(true));
+  $('content').querySelector('h2').id = 'detail-title';
+  detail.showModal();
+}
+
+function showMath() {
+  const rule = rules[metric];
+  const dish = selected.vector;
+  const products = dish.map((v, i) => v * vector[i]);
+  const dot = products.reduce((sum, v) => sum + v, 0);
+  const gaps = dish.map((v, i) => Math.abs(v - vector[i]));
+  const squares = gaps.reduce((sum, v) => sum + v * v, 0);
+  const length = v => '√' + v.reduce((sum, x) => sum + x*x, 0);
+  let work = products.join(' + ') + ' = ' + dot;
+  if (metric === 'euclidean') {
+    work = '√(' + gaps.map(v => v + '²').join(' + ') + ')\n= √' + squares + ' ≈ ' + rule.score(selected.distance);
+  } else if (metric === 'cosine') {
+    work += '\n' + dot + ' ÷ (' + length(vector) + ' × ' + length(dish) + ') ≈ ' + rule.score(selected.distance);
+  }
+  const title = element('h2', rule.name);
+  title.id = 'detail-title';
+  const fill = element('button', 'Set sliders to this dish', 'primary');
+  fill.onclick = () => {
+    vector = dish.slice();
+    detail.close();
+    update();
+    sliders[0].focus();
+  };
+  $('content').replaceChildren(title, element('p', rule.explain), element('h3', selected.name),
+    element('div', 'You  [' + vector.join(', ') + ']\nDish  [' + dish.join(', ') + ']\n\n' + work, 'equation'),
+    element('p', rule.hint), fill);
+  detail.showModal();
+}
+
+async function runComparison() {
+  experiment?.abort();
+  const controller = new AbortController();
+  experiment = controller;
+  const variations = $('variations').checked;
+  const examples = {euclidean: [7, 4, 8, 2], cosine: [7, 8, 1, 2], dot: [7, 2, 3, 2]};
+  const query = challenge ? examples[metric] : vector;
+  $('fixed').textContent = 'Both use ' + rules[metric].name.toLowerCase() +
+    ' with ' + (challenge ? 'an example vector' : 'your vector') + ' [' + query.join(', ') + '].';
+  $('challenge').textContent = challenge ? 'Back to my vector' : 'Try a harder example';
+  const breadth = variations && $('wider').checked ? 50 : 5;
+  $('wider-label').hidden = !variations;
+  $('sample').textContent = variations
+    ? 'Each dish has 100 numbered variations. Ratings vary by up to two points. HNSW keeps a candidate list of size ' + breadth + '.'
+    : 'Both methods search the same 12 dishes. Try more recipes to see how the shortcut behaves.';
+  for (const path of ['exact', 'graph']) {
+    $(path + '-time').textContent = '…';
+    $(path + '-list').replaceChildren();
+  }
+  $('agreement').textContent = 'Building a temporary index and running both searches…';
+  try {
+    const result = await request('/compare', controller.signal, {variations, breadth, vector: query});
+    if (controller.signal.aborted) return;
+    const names = new Map(ranked.map(r => [r.id, r.name]));
+    for (const path of ['exact', 'graph']) {
+      const other = path === 'exact' ? result.graph : result.exact;
+      $(path + '-time').textContent = result[path].ms.toFixed(3) + ' ms';
+      $(path + '-list').replaceChildren(...result[path].hits.map(({id}) => {
+        const shared = other.hits.some(row => row.id === id);
+        const name = variations ? names.get(Math.floor(id/100)) + ' #' + (id%100+1) : names.get(id);
+        return element('li', name + (shared ? '' : ' (different)'), shared ? '' : 'miss');
+      }));
+    }
+    $('agreement').textContent = result.shared + ' of 5 results in common. ' +
+      (result.shared === 5 ? 'Both found the same set this time. HNSW can miss neighbors on other searches.'
+        : 'HNSW returned a different set. A wider graph search can help, but it can take longer.');
+  } catch {
+    if (!controller.signal.aborted) $('agreement').textContent = 'Comparison failed. Check the local server and try again.';
+  }
+}
+
+$('guide').onclick = () => {
+  openTemplate('explain');
+  $('example').textContent = 'Your vector is [' + vector.join(', ') + '].\n' +
+    flavors.map((name, i) => name + ' ' + vector[i]).join('  ·  ');
+};
+$('math').onclick = showMath;
+$('compare').onclick = () => {
+  openTemplate('searches');
+  challenge = false;
+  $('challenge').onclick = () => {
+    challenge = !challenge;
+    $('variations').checked = challenge;
+    $('wider').checked = false;
+    runComparison();
+  };
+  $('variations').onchange = () => {
+    if (!$('variations').checked) challenge = false;
+    runComparison();
+  };
+  $('wider').onchange = runComparison;
+  runComparison();
+};
+detail.querySelector('.close').onclick = () => detail.close();
+detail.onclose = () => experiment?.abort();
+$('metric').onchange = event => {
+  metric = event.target.value;
+  update();
+};
+$('expand').onclick = () => {
+  expanded = !expanded;
+  if (!expanded && ranked.indexOf(selected) >= 6) choose(0);
+  else drawMenu();
+};
+$('restart').onclick = () => {
+  metric = $('metric').value = 'euclidean';
+  vector = initial.slice();
+  update();
+};
+$('shuffle').onclick = () => {
+  vector = initial.map(() => Math.floor(Math.random() * 11));
+  if (!vector.some(Boolean)) vector[0] = 1;
+  update();
+};
+$('retry').onclick = () => update();
+update();

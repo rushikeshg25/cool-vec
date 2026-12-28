@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbit · Cool Vec</title>
+  <link rel="stylesheet" href="orbit.css">
+</head>
+<body>
+<header>
+  <div class="logo" aria-hidden="true"></div><strong>Orbit</strong>
+  <a class="brand" style="color:inherit" href="/">Flavor Lab</a>
+  <label class="mode">● <select id="mode" aria-label="Embedding source"><option>Offline</option></select></label>
+  <button id="guide">How it works ↗</button>
+</header>
+<main>
+  <section id="space" aria-label="Similarity map">
+    <div class="sky">
+      <div id="map"></div>
+    </div>
+    <div class="tools">
+      <span id="count"></span>
+      <button id="create">＋ Add or edit</button>
+    </div>
+    <div class="controls">
+      <button id="out" aria-label="Zoom out">−</button>
+      <button id="fit">Fit</button>
+      <button id="in" aria-label="Zoom in">＋</button>
+    </div>
+    <div class="key"><span>Ice</span><span>Rock</span><span>Gas</span><span>Life</span></div>
+  </section>
+  <aside>
+    <h1>Vector explorer</h1>
+    <form id="search">
+      <input aria-label="Query" id="query" value="frozen ocean" required maxlength="460" autocomplete="off">
+      <button aria-label="Run search">→</button>
+    </form>
+    <div id="examples"><button>frozen ocean</button><button>hot lava</button><button>green forest</button></div>
+    <div class="settings">
+      <div id="method"><button aria-pressed="true">Exact</button><button aria-pressed="false">HNSW</button></div>
+      <label>Top <output id="kLabel">5</output><input type="range" id="k" min="1" max="10" value="5"></label>
+    </div>
+    <p id="notice" role="status"></p>
+    <div class="heading"><h2>Nearest worlds</h2><small>Cosine ↓</small></div>
+    <div id="results"></div>
+    <details open>
+      <summary>Query vector <small id="stats"></small></summary>
+      <div id="tokens"></div>
+      <div id="vector" aria-label="First 64 vector values"></div>
+    </details>
+  </aside>
+</main>
+<dialog id="dialog">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Your atlas</h2>
+  <form id="editor">
+    <label>World<select id="choice"></select></label>
+    <label>Name<input id="name" required maxlength="32"></label>
+    <label>Type<select id="group"><option>Ice</option><option>Rock</option><option>Life</option><option>Gas</option></select></label>
+    <label>Description<textarea id="description" rows="4" required maxlength="400"></textarea></label>
+    <button id="save">Save world</button>
+    <button id="remove" type="button">Remove</button>
+    <button id="reset" type="button">Reset atlas</button>
+    <p>Changes last until you reload this tab.</p>
+  </form>
+</dialog>
+<dialog id="help">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Explore a vector database</h2>
+  <p>Search a phrase or tap a planet to use its full description as your query. Drag the sky to pan. The inner orbit holds the five closest exact matches. Positions within each ring follow rank clockwise.</p>
+  <p>Exact scans all worlds. HNSW follows a graph and can miss matches. Highlighted ranks show the selected search. A cosine similarity of 1 means the same direction. Ties are common with short text.</p>
+  <p>Offline mode weights shared words by their rarity. Chips show local tokens even when using a provider. The bars show the magnitude of up to 64 dimensions, with negatives in coral. Timing covers search only.</p>
+  <p>Add or edit a world to rebuild the temporary index. Optional embedding providers can receive the entire atlas and query on each search. A local proxy may forward data.</p>
+</dialog>
+<script type="module" src="orbit.js"></script>
+</body>
+</html>

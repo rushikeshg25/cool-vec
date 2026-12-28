@@ -1,0 +1,77 @@
+"""Exercise the live teaching examples with a disposable database."""
+from pathlib import Path
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from playground.app import app
+
+
+def test_comparison_control():
+    """An icon must never shadow the Compare searches button."""
+    markup = Path("playground/static/index.html").read_text("utf8")
+    ids = re.findall(r'\bid="([^"]+)"', markup)
+    assert ids.count("compare") == 1
+    assert len(set(ids)) == len(ids)
+
+
+@pytest.fixture(name="client")
+def local_client():
+    """Use the same origin and custom request header as the browser."""
+    with TestClient(app, base_url="http://localhost",
+                    headers={"x-orbit": "1", "origin": "http://localhost"}) as client:
+        yield client
+
+
+def test_hands_on_example(client):
+    """Moving only Crunch changes the top dish and its distance."""
+    def search(crunch):
+        return client.post("/flavors", json={"vector": [7, 4, 3, crunch]}).json()
+
+    result = search(8)
+    assert len(result) == 12
+    assert result[0]["name"] == "Korean fried chicken"
+    assert result[0]["vector"] == [8, 5, 3, 8]
+    assert result[0]["distance"] == pytest.approx(2**0.5)
+    assert search(2)[0]["name"] == "Chili ramen"
+    assert len({r["id"] for r in result}) == 12
+
+
+@pytest.mark.parametrize("metric", ["euclidean", "cosine", "dot"])
+def test_rank_and_compare(client, metric):
+    """Check the actual menu against independent pairwise scores."""
+    query = [7, 4, 3, 8]
+    payload = {"metric": metric, "vector": query}
+    menu = client.post("/flavors", json=payload).json()
+    for item in menu:
+        row = item["vector"]
+        dot = sum(a*b for a, b in zip(query, row))
+        norm = (sum(a*a for a in query) * sum(b*b for b in row))**0.5
+        expected = {"dot": -dot, "cosine": 1-dot/norm,
+                    "euclidean": sum((a-b)**2 for a, b in zip(query, row))**0.5}
+        assert item["distance"] == pytest.approx(expected[metric])
+    result = client.post("/compare", json=payload).json()
+    assert [r["id"] for r in result["exact"]["hits"]] == [r["id"] for r in menu[:5]]
+    assert result["count"] == 12 and len(result["graph"]["hits"]) == 5
+
+
+def test_real_overlap(client):
+    """Measure overlap instead of assuming HNSW always succeeds or misses."""
+    payload = {"vector": [7, 4, 8, 2], "variations": True}
+    for width in (5, 50):
+        result = client.post("/compare", json={**payload, "breadth": width}).json()
+        exact = {r["id"] for r in result["exact"]["hits"]}
+        graph = {r["id"] for r in result["graph"]["hits"]}
+        assert result["count"] == 1200 and len(exact) == len(graph) == 5
+        assert result["shared"] == len(exact & graph)
+
+
+@pytest.mark.parametrize("path", ["/flavors", "/compare"])
+def test_input_checks(client, path):
+    """Only accept supported settings and prevent cross-origin requests."""
+    for vector in ([1], [-1, 2, 3, 4], [11]*4, [True]*4):
+        assert client.post(path, json={"vector": vector}).status_code == 422
+    assert client.post(path, json={"metric": "cosine", "vector": [0]*4}).status_code == 422
+    assert client.post(path, json={"vector": [1]*4},
+                       headers={"origin": "https://example.org"}).status_code == 403
