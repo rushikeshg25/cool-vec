@@ -30,7 +30,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         capacity: int = 1_000_000,
         space: str | None = None,
         *, identity=None, checkpoint_every=1000, index_settings=None, grow=False,
-        adopt_legacy=False,
+        adopt_legacy=False, defer_index=False,
     ):
         """Initialize the VecDB instance."""
         if space not in (None, "cosine", "ip", "l2"):
@@ -51,15 +51,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.db_path.mkdir(parents=True, exist_ok=True)
         self.dim = dim
 
-        primary = self.db_path / "vectors.bin"
-        if primary.exists() and not (self.db_path / "wal.json").exists():
-            raise ValueError("Missing log commit position. Restore the complete directory")
-        if not primary.exists() and any(
-                p.name in {"wal.json", "segments.json", "embedding.json", "records.db",
-                           "registry.json", "hnsw.index", "hnsw.json"}
-                or p.name.startswith(("deleted", "redo-", "part-"))
-                for p in self.db_path.iterdir()):
-            raise ValueError("Missing primary vector file")
+        self._check_layout()
         if grow or (self.db_path / "segments.json").exists():
             self.store = Segments(self.db_path, dim, capacity)
         else:
@@ -73,9 +65,22 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.hnsw = None
         try:
             self._restore(space, identity, adopt_legacy)
+            if not defer_index:
+                self._initialize_index()
         except Exception:
             self.close()
             raise
+
+    def _check_layout(self):
+        primary = self.db_path / "vectors.bin"
+        if primary.exists() and not (self.db_path / "wal.json").exists():
+            raise ValueError("Missing log commit position. Restore the complete directory")
+        if not primary.exists() and any(
+                p.name in {"wal.json", "segments.json", "embedding.json", "records.db",
+                           "registry.json", "hnsw.index", "hnsw.json"}
+                or p.name.startswith(("deleted", "redo-", "part-"))
+                for p in self.db_path.iterdir()):
+            raise ValueError("Missing primary vector file")
 
     def _restore(self, space, identity, adopt_legacy):
         bound = (self.db_path / "embedding.json").exists()
@@ -90,6 +95,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         # An apparently empty store may have committed rows awaiting replay.
         if not bound:
             self._check_identity(identity)
+
+    def _initialize_index(self):
         self.hnsw = self._graph(self.wal.binding["space"])
         if self.count and not self._load_index():
             self._rebuild()
@@ -134,8 +141,11 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     @serialized
     def quarantine(self, ids):
         """Remove SQL-uncommitted labels before serving requests."""
-        if ids != self.uncommitted:
-            self.uncommitted = ids
+        if self.hnsw is None:
+            self.uncommitted = set(ids)
+            self._initialize_index()
+        elif ids != self.uncommitted:
+            self.uncommitted = set(ids)
             self._rebuild()
 
     def _check_identity(self, identity):

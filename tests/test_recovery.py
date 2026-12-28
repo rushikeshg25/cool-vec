@@ -1,7 +1,7 @@
 """The graph is replaceable derived state."""
 import pytest
 
-from vec_db import VecDB
+from vec_db import Catalog, VecDB
 
 
 @pytest.mark.parametrize("damage", ["missing", "truncated", "swapped", "stale"])
@@ -58,3 +58,30 @@ def test_retire(tmp_path, monkeypatch):
         db.delete(4)
     with VecDB(tmp_path, 2, 32) as db:
         assert set(db.hnsw.index.get_ids_list()) == set(range(5, 21))
+
+
+def test_reuse_quarantined_graph(tmp_path, monkeypatch):
+    """An orphan should trigger only one build, even on a corrupt cache."""
+    catalog = Catalog(tmp_path, owner="a")
+    with catalog.create("notes", dim=2) as records:
+        records.add([1, 0])
+        records.engine.add([0, 1])
+        path = records.engine.db_path
+    events = []
+
+    def trace(method):
+        def wrapped(db):
+            events.append(method.__name__)
+            return method(db)
+        return wrapped
+
+    for name in ("_load_index", "_rebuild", "_save_index"):
+        monkeypatch.setattr(VecDB, name, trace(getattr(VecDB, name)))
+    for rebuild in (True, False, True):
+        events.clear()
+        with catalog.open("notes") as records:
+            assert records.engine.uncommitted == {1}
+            assert len(records.search([0, 1])) == 1
+        assert events == ["_load_index"] + (["_rebuild", "_save_index"] if rebuild else [])
+        if not rebuild:
+            (path / "hnsw.index").write_bytes(b"invalid")

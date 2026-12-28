@@ -47,7 +47,7 @@ class Collection:
     """The local mapping commits visibility after durable vector insertion."""
 
     def __init__(self, directory, config):
-        self.engine = VecDB(directory, **config)
+        self.engine = VecDB(directory, defer_index=True, **config)
         self.lock, self.owner = self.engine.lock, self.engine.owner
         self.sql = None
         try:
