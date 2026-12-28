@@ -2,13 +2,35 @@
 
 See the [project tour](docs/project-guide/README.md), [v2 storage guide](docs/storage.md) and [authenticated example](docs/api-demo.md).
 
+## Try Flavor Lab
+
+Run `make demo` with uv installed, then open [Flavor Lab](http://127.0.0.1:8787).
+No SQL service, sign-in, model download or API key is required. Each dish
+has four sample ratings from 0 to 10. The photos are generated illustrations.
+Cool Vec searches the ratings for heat, sweetness, tang and crunch.
+
+1. Start with `[7, 4, 3, 8]`. The nearest dish is Korean fried chicken.
+   Select **See the math** to check the distance of √2.
+2. Lower Crunch from 8 to 2. Chili ramen moves to first place.
+   Click any menu result to compare it with your preferences.
+3. The menu uses an exact scan. Change the scoring rule above the menu to
+   compare straight-line distance (Euclidean), proportions (cosine) or
+   weighted intensity (dot product). The last two display higher-is-better
+   scores. Dishes with equal scores share the same rank.
+4. Open **Compare searches** and select **Try a harder example**. Compare
+   the top five exact and HNSW results, then widen the graph search.
+   The overlap counts matching IDs. When different choices tie for fifth,
+   the demo labels them as equally good after checking their exact scores.
+   The larger dataset uses 100 seeded variations per dish. The comparison
+   uses a small graph with M=4, construction ef=40 and search ef=5 or 50.
+   Each timing is the median of nine warm searches on the temporary index.
+   These toy examples illustrate recall and timing, not production throughput.
+
 ## Try Orbit
 
-Run `make demo` with uv installed, then open [Orbit](http://127.0.0.1:8787).
-No SQL service, sign-in, model download or API key is required. Try **hot lava**,
-switch from Exact to HNSW, then tap a planet to search by example. Use
-**Add or edit** to edit the dataset. A fresh temporary Cool Vec index serves
-each query. Refreshing resets the atlas.
+Open the [text demo](http://127.0.0.1:8787/orbit.html) from the same server.
+Try **hot lava**, switch from Exact to HNSW, or tap a planet to search by
+example. **Add or edit** changes the current tab until you refresh it.
 
 The offline encoder uses TF-IDF, so shared words matter more than synonyms.
 To enable a second option in the source menu, set environment variables

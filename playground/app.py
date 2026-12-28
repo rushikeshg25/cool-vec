@@ -2,11 +2,12 @@
 from http.client import HTTPException as ProviderError
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .corpus import WORLDS
+from .flavors import Comparison, Taste, compare, rank
 from .providers import options, provider
 from .search import Request as Search, explore
 
@@ -21,13 +22,29 @@ def worlds():
         {"name": name, "group": group, "text": text} for name, group, text in WORLDS]}
 
 
-@app.post("/explore")
-def search(request: Request, payload: Search, mode: str = "Offline"):
-    """Reject cross-origin requests before running any provider."""
+def same_origin(request: Request):
+    """Reject cross-origin requests before running a search."""
     if (request.headers.get("x-orbit") != "1" or
             request.headers.get("origin", str(request.base_url).rstrip("/"))
             != str(request.base_url).rstrip("/")):
         raise HTTPException(403)
+
+
+@app.post("/flavors", dependencies=[Depends(same_origin)])
+def matches(payload: Taste):
+    """Rank the menu from the four visible preferences."""
+    return rank(payload)
+
+
+@app.post("/compare", dependencies=[Depends(same_origin)])
+def comparison(payload: Comparison):
+    """Run the exact scan and HNSW for one scoring rule."""
+    return compare(payload)
+
+
+@app.post("/explore", dependencies=[Depends(same_origin)])
+def search(payload: Search, mode: str = "Offline"):
+    """Run the original text playground with the selected provider."""
     try:
         return explore(payload, provider(mode))
     except (ValueError, OSError, KeyError, TypeError, ProviderError, OverflowError):

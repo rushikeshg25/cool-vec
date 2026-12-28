@@ -1,4 +1,4 @@
-"""Launch Orbit on this computer only."""
+"""Launch the playground on this computer only."""
 import uvicorn
 
 if __name__ == "__main__":
