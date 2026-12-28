@@ -32,3 +32,22 @@ def test_predicates(tmp_path):
         docs.add([0, 1], metadata={"tag": "milk"}, record_id="milk")
         assert docs.query([1, 0], 1, where={"tag": "milk"})[0]["id"] == "milk"
         assert not docs.query([1, 0], 1, where={"tag": "milk"}, max_distance=0)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_mixed_ids(tmp_path, reverse):
+    """Caller IDs win regardless of batch position and failures roll back."""
+    catalog = Catalog(tmp_path, owner="a")
+    row = {"vector": [1, 2]}
+    zero = {**row, "record_id": 0}
+    with catalog.create("notes", dim=2) as records:
+        rows = [row, zero, {**row, "record_id": "0"}]
+        step = -1 if reverse else 1
+        assert records.add_batch(rows[::step]) == [1, 0, "0"][::step]
+        records.delete(0)
+        for invalid in ([row, zero], [{**zero, "record_id": 2}]*2):
+            with pytest.raises(ValueError, match="Duplicate"):
+                records.add_batch(invalid)
+    with catalog.open("notes") as records:
+        assert records.engine.count == 3
+        assert records.add([2, 1]) == 2
