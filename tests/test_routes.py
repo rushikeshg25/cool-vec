@@ -1,4 +1,6 @@
 """Route contracts with real SQL metadata and an isolated vector store."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
@@ -165,3 +167,61 @@ def test_approximate_ownership(records):
     assert vec.get_k_similar_vectors(0, 1, *args, approximate=True)[0]["id"] == 2
     req = vec.SearchRequest(approximate=True, vector=[1, 0], ids=[1, 2])
     assert [r["id"] for r in vec.query_vectors(req, *args)] == [2]
+
+
+def test_lost_insert(records, monkeypatch):
+    """A retry after a lost response cannot duplicate or resurrect a row."""
+    session = records.db
+    original = session.commit
+
+    def lost():
+        original()
+        raise OSError("response lost")
+
+    def add(text="a"):
+        return vec.add_vector(vec.VecAddRequest(text=text), records.user, session, records.store,
+                              SimpleNamespace(embed_text=lambda _: [1, 0]), idempotency_key="k")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(session, "commit", lost)
+        with pytest.raises(OSError):
+            add()
+    assert add()["id"] == 3
+    with pytest.raises(HTTPException) as error:
+        add("b")
+    assert error.value.status_code == 409
+    vec.remove_vector(3, records.user, session, records.store)
+    assert add()["id"] == 3 and records.store.count == 4
+    assert 3 in records.store.deleted
+    req = vec.BatchRequest(items=[{"text": "one"}, {"text": "two"}])
+    for user, expected in [(records.user, [4, 5]), (session.get(User, 2), [6, 7])]:
+        for _ in range(2):
+            result = vec.add_batch(req, user, session, records.store,
+                                   SimpleNamespace(embed_text=lambda _: [0, 1]),
+                                   idempotency_key="k")
+            assert result["ids"] == expected
+
+
+def test_concurrent_retries(engine, tmp_path):
+    """Only one of two overlapping requests allocates a row."""
+    sql = create_engine("sqlite:///" + str(tmp_path / "retry.db"))
+    Base.metadata.create_all(sql)
+    with Session(sql) as db:
+        db.add(User(id=1, username="a", hashed_password="fixture"))
+        db.commit()
+    barrier = Barrier(2, timeout=5)
+
+    def slow(_text):
+        barrier.wait()
+        return [1, 0]
+
+    def insert(_index):
+        with Session(sql) as session:
+            return vec.add_vector(vec.VecAddRequest(text="a"), session.get(User, 1),
+                                  session, engine, SimpleNamespace(embed_text=slow),
+                                  idempotency_key="same")
+
+    with ThreadPoolExecutor(2) as pool:
+        assert [row["id"] for row in pool.map(insert, range(2))] == [0, 0]
+    assert engine.count == 1
+    sql.dispose()

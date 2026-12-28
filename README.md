@@ -196,8 +196,12 @@ At startup and after an ambiguous failure the service checks SQL, quarantines
 unmapped slots and refuses conflicting mappings. Quarantine does not erase or
 reuse bytes. Restore both stores together. An embedded database opened directly
 has no SQL visibility rules, so never share its directory with a service.
-A timeout can follow a successful commit. Retrying an add creates a new ID and
-may duplicate the content. There is no idempotency key.
+A timeout can follow a successful commit. On /vec/add and /vec/batch send
+an optional Idempotency-Key header (1–128 visible ASCII characters). A key
+is scoped to an account and operation. Identical retries return the saved
+response even after deletion, without restoring the row. Changed text or order
+returns 409. Receipts are retained for the account lifetime. Without a key
+a retry can create duplicates.
 
 ### Embedding compatibility
 

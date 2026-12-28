@@ -1,12 +1,14 @@
 """Routers for vector operations."""
-from typing import Literal
+import hashlib
+import json
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Header, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 from vec_db import get_db, Metadata, DistanceMetric, get_distance
 from vec_db.storage import VecDB
-from vec_db.models import Dataset, User
+from vec_db.models import Dataset, Receipt, User
 from ..auth import get_current_user
 
 router = APIRouter(prefix="/vec", tags=["vec"])
@@ -70,32 +72,72 @@ def require_user(db, user_id):
         raise HTTPException(401, "Account unavailable")
 
 
+Key = Annotated[str | None, Header(min_length=1, max_length=128, pattern=r"^[!-~]+$")]
+
+
+def replay(db, receipt):
+    """Return a previous success even if its rows were subsequently removed."""
+    if receipt is None:
+        return None
+    saved = db.get(Receipt, (receipt.user_id, receipt.operation, receipt.key))
+    if saved is None:
+        return None
+    if saved.fingerprint != receipt.fingerprint:
+        raise HTTPException(409, "Idempotency key already used for a different request")
+    return json.loads(saved.result)
+
+
+def insert(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    req, user_id, db, vdb, embedder, key
+):
+    """Check retries both before expensive work and at the serialized commit."""
+    single = isinstance(req, VecAddRequest)
+    texts = [req.text] if single else [item.text for item in req.items]
+    receipt = None
+    if key:
+        digest = hashlib.sha256(json.dumps(texts).encode()).hexdigest()
+        receipt = Receipt(user_id=user_id, operation="add" if single else "batch",
+                          key=key, fingerprint=digest)
+    with vdb.lock:
+        if previous := replay(db, receipt):
+            return previous
+        db.rollback()
+        vdb.check_capacity(len(texts))
+    vectors = embed(embedder, texts)
+    require_user(db, user_id)
+    with vdb.lock:
+        if previous := replay(db, receipt):
+            return previous
+        try:
+            ids = [vdb.add(vectors[0])] if single else vdb.add_batch(vectors)
+            db.add_all([Metadata(user_id=user_id, vec_id=i, text=t)
+                        for i, t in zip(ids, texts)])
+            result = ({"id": ids[0], "message": "Vector added successfully"}
+                      if single else {"ids": ids})
+            if receipt is not None:
+                receipt.result = json.dumps(result)
+                db.add(receipt)
+            db.commit()
+            return result
+        except Exception as exc:
+            recover(db, vdb)
+            if isinstance(exc, ValueError):
+                raise HTTPException(422, "Invalid embedding") from exc
+            raise
+
+
 @router.post("/add")
-def add_vector(
+def add_vector(  # pylint: disable=too-many-arguments
     req: VecAddRequest,
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
     embedder=Depends(get_embedder),
+    *, idempotency_key: Key = None,
 ):
-    """Embed and add a new vector."""
-    user_id = current_user.id
-    db.rollback()
-    vdb.check_capacity(1)
-    vec, = embed(embedder, [req.text])
-    with vdb.lock:
-        require_user(db, user_id)
-        try:
-            vec_id = vdb.add(vec)
-            db.add(Metadata(user_id=user_id, vec_id=vec_id, text=req.text))
-            db.commit()
-        except Exception as exc:
-            recover(db, vdb)
-            if isinstance(exc, ValueError):
-                raise HTTPException(status_code=422, detail="Invalid embedding") from exc
-            raise
+    """Insert one vector with optional retry protection."""
+    return insert(req, current_user.id, db, vdb, embedder, idempotency_key)
 
-    return {"id": vec_id, "message": "Vector added successfully"}
 
 @router.delete("/{vec_id}")
 def remove_vector(
@@ -257,28 +299,13 @@ class BatchRequest(BaseModel, extra="forbid"):
 
 
 @router.post("/batch")
-def add_batch(
+def add_batch(  # pylint: disable=too-many-arguments
     req: BatchRequest,
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
     embedder=Depends(get_embedder),
+    *, idempotency_key: Key = None,
 ):
-    """Validate embeddings before one grouped insert and one SQL transaction."""
-    user_id = current_user.id
-    db.rollback()
-    vdb.check_capacity(len(req.items))
-    vectors = embed(embedder, [item.text for item in req.items])
-    with vdb.lock:
-        require_user(db, user_id)
-        try:
-            ids = vdb.add_batch(vectors)
-            db.add_all([Metadata(user_id=user_id, vec_id=idx, text=item.text)
-                        for idx, item in zip(ids, req.items)])
-            db.commit()
-        except Exception as exc:
-            recover(db, vdb)
-            if isinstance(exc, ValueError):
-                raise HTTPException(status_code=422, detail="Invalid batch") from exc
-            raise
-    return {"ids": ids}
+    """Insert a batch with optional retry protection."""
+    return insert(req, current_user.id, db, vdb, embedder, idempotency_key)

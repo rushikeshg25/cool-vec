@@ -36,3 +36,13 @@ class Dataset(Base):  # pylint: disable=too-few-public-methods
     __tablename__ = "vector_dataset"
     id = Column(Integer, primary_key=True)
     dataset_id = Column(String(32), nullable=False)
+
+
+class Receipt(Base):  # pylint: disable=too-few-public-methods
+    """A durable insert result scoped to the account and operation."""
+    __tablename__ = "insert_receipts"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    operation = Column(String(8), primary_key=True)
+    key = Column(String(128), primary_key=True)
+    fingerprint = Column(String(64), nullable=False)
+    result = Column(String, nullable=False)
