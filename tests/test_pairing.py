@@ -1,6 +1,4 @@
 """Metadata and vector stores must agree on more than slot numbers."""
-import os
-from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -25,24 +23,6 @@ def test_wrong_directory(engine, tmp_path):
         session.commit()
         with pytest.raises(RuntimeError, match="dataset"):
             reconcile(session, other)
-
-
-@pytest.fixture(name="metadata_sql", params=["sqlite", "postgres"])
-def isolated_schema(request):
-    """Create a private schema on an explicitly supplied test server."""
-    if request.param == "sqlite":
-        with create_engine("sqlite://").connect() as conn:
-            yield conn
-        return
-    url = os.getenv("COOL_VEC_TEST_POSTGRES")
-    if not url:
-        pytest.skip("Set COOL_VEC_TEST_POSTGRES for the PostgreSQL test")
-    with create_engine(url).connect() as conn:
-        schema = "pair_" + uuid4().hex
-        conn.execute(text(f"CREATE SCHEMA {schema}"))
-        conn.execute(text(f"SET LOCAL search_path TO {schema}"))
-        yield conn
-        conn.rollback()
 
 
 def test_service_pair(tmp_path, metadata_sql):
