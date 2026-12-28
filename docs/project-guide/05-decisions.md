@@ -1,3 +1,5 @@
+> Historical note from the original prototype. Use the [current tour](README.md) for v2.
+
 # Decisions
 
 These are interpretations of choices visible in the inspected code, not a reconstruction of the author's intent. Each item separates observed behavior from inferred rationale. Proposed changes belong in the [roadmap](../roadmap.md), not in the description of the current system.

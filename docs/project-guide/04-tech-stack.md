@@ -1,3 +1,5 @@
+> Historical note from the original prototype. Use the [current tour](README.md) for v2.
+
 # Tech Stack
 
 ## Languages and runtimes

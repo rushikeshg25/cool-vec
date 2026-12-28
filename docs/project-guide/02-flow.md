@@ -1,3 +1,5 @@
+> Historical note from the original prototype. Use the [current tour](README.md) for v2.
+
 # Flow
 
 The headline lifecycle is Uvicorn import and lifespan startup, followed by an authenticated text insertion and JSON response. Start with [startup](#startup), then [adding text](#adding-text). Each numbered step links both to source and to its owner in the [file map](03-structure.md).
