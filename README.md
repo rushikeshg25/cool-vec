@@ -483,3 +483,14 @@ Publication reruns both checks at the selected commit, pushes the full SHA
 tag, and promotes its digest to main and latest only while that commit is
 current. Retries reuse existing SHA tags. Push a vX.Y.Z tag for an explicit
 X.Y.Z image without moving latest. PR checks receive no registry credentials.
+
+### Writer statistics
+
+Call `store.stats()` on an embedded VecDB, `collection.engine.stats()` or
+`app.state.vec_db.stats()` inside the trusted service process. No tenant
+endpoint exposes these totals. Row and WAL counters are current under the
+writer lock. Allocated filesystem blocks for the active directory are cached
+for two seconds or until growth. Index bytes measure the last on-disk graph.
+Checkpoint age measures time since the last durable rotation and is null
+before the first. Rebuild time covers the last successful rebuild in this
+process. Reads can wait for an active write or checkpoint.
