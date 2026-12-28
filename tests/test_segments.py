@@ -64,3 +64,15 @@ def test_collection_rollover_error(tmp_path, monkeypatch, published):
     with catalog.open("items") as items:
         assert list(items.get("first")) == [1, 0]
         assert items.add([0, 1], record_id="second") == "second"
+
+
+def test_count_after_reserve(tmp_path):
+    """Empty trailing parts must not contribute to row count."""
+    for size in [1, 2, 3, 4]:
+        with VecDB(tmp_path, 2, 2, grow=True) as db:
+            db.store.reserve(12)
+            assert len(db) == sum(map(len, db.store.parts))
+            db.add_batch([[1, 2]] * size)
+            assert len(db) == sum(map(len, db.store.parts))
+            with pytest.raises(IndexError):
+                db.get(len(db))

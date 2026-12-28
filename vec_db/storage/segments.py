@@ -23,10 +23,11 @@ class Segments:
         primary = VecStore(first, dim, capacity)
         self.parts = [primary]
         self.lock, self.owner = primary.lock, primary.owner
-        self.width, self.bytes_per_vec = primary.capacity, primary.bytes_per_vec
+        self.width = primary.capacity
         self.dim = dim
         try:
             self._open()
+            self.count = sum(map(len, self.parts))
         except BaseException:
             self.close()
             raise
@@ -54,6 +55,11 @@ class Segments:
     def _publish(self):
         write_json(self.manifest, {"version": 1, "width": self.width,
                                    "files": [part.path.name for part in self.parts[1:]]})
+
+    @property
+    def bytes_per_vec(self):
+        """All parts use the same row format."""
+        return self.parts[0].bytes_per_vec
 
     @property
     def created(self):
@@ -95,6 +101,7 @@ class Segments:
         """Materialize a reserved slot during insert or replay."""
         offset = len(self)
         self.parts[offset // self.width].add(row)
+        self.count += 1
         return offset
 
     def add_batch(self, rows):
@@ -105,6 +112,7 @@ class Segments:
             size = min(len(rows), self.width - local)
             self.parts[segment].add_batch(rows[:size])
             start += size
+            self.count += size
             rows = rows[size:]
 
     def get(self, idx):
@@ -141,4 +149,4 @@ class Segments:
             part.close()
 
     def __len__(self):
-        return sum(map(len, self.parts))
+        return self.count
