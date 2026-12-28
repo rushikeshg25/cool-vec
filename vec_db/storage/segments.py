@@ -33,11 +33,15 @@ class Segments:
 
     def _open(self):
         if not self.manifest.exists():
+            if any(self.manifest.parent.glob("part-*.bin")):
+                raise ValueError("Missing segment manifest")
             self._publish()
             return
         schema = json.loads(self.manifest.read_text("utf8"))
         if schema["version"] != 1 or schema["width"] != self.width:
             raise ValueError("Incompatible segment manifest")
+        if len(set(schema["files"])) != len(schema["files"]):
+            raise ValueError("Duplicate segment")
         for name in schema["files"]:
             path = self.manifest.parent / name
             if not re.fullmatch(r"part-[0-9a-f]{32}\.bin", name) or not path.is_file():

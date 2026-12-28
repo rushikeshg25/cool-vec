@@ -364,3 +364,18 @@ are experimental and incompatible with the v2 float32 file layout. Keep
 float32 as the default until the trade-offs are measured on application data.
 
 See [bounded read measurements](docs/paging.md) for a reproducible Linux memory-pressure test and guidance on read lifetimes.
+
+### Adopting older write-ahead logs
+
+The WAL position binds a dataset UUID to the ordered file names, segment
+positions, dimensions, capacity and verified row checksums at checkpoint.
+Later rows are checked against the redo frames. The v2 row layout is unchanged.
+An index rebuild cannot repair a primary mismatch. Restore a complete backup.
+
+For a complete older log without a binding, stop writers, back up the entire
+dataset and independently confirm file order, ownership, metric and contents.
+Open the verified copy once with `VecDB(path, dim, space=space, identity=identity,
+adopt_legacy=True)` using the original settings. For a named collection use
+its active data generation. This records the supplied baseline and cannot
+detect prior mix-ups. Never use the flag on an unverified restore or downgrade
+a bound log to an older writer.

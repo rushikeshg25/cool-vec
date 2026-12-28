@@ -138,6 +138,15 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         return HEADER_SIZE + self.capacity * self.bytes_per_vec + idx * 4
 
     @serialized
+    def prefix(self, count):
+        """Bind a stable prefix of verified row checksums to this layout."""
+        if not 0 <= count <= self.n_vecs:
+            raise ValueError("Missing checkpoint rows")
+        digest = hashlib.sha256(struct.pack("<QQQ", self.dim, self.capacity, count))
+        digest.update(self._mm[self._crc_offset(0):self._crc_offset(count)])
+        return digest.digest()
+
+    @serialized
     def fingerprint(self):
         """Identify the published header and verified row checksums."""
         digest = hashlib.sha256(self._mm[:HEADER_SIZE])
