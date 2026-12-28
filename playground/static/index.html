@@ -1,1 +1,55 @@
-<!doctype html><title>Orbit · Cool Vec</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbit · Cool Vec</title>
+  <link rel="stylesheet" href="orbit.css">
+</head>
+<body>
+<header>
+  <div class="logo" aria-hidden="true"></div><strong>Orbit</strong>
+  <span class="brand">cool-vec</span>
+  <label class="mode">● <select id="mode" aria-label="Embedding source"><option>Offline</option></select></label>
+  <button id="guide">How it works ↗</button>
+</header>
+<main>
+  <section id="space" aria-label="Similarity map">
+    <div class="sky">
+      <div id="map"></div>
+    </div>
+    <div class="tools">
+      <span id="count"></span>
+      <button id="create">＋ Add world</button>
+    </div>
+    <div class="controls">
+      <button id="out" aria-label="Zoom out">−</button>
+      <button id="fit">Fit</button>
+      <button id="in" aria-label="Zoom in">＋</button>
+    </div>
+    <div class="key"><span>Ice</span><span>Rock</span><span>Gas</span><span>Life</span></div>
+  </section>
+  <aside>
+    <h1>Vector explorer</h1>
+    <form id="search">
+      <input aria-label="Query" id="query" value="frozen ocean" required maxlength="400" autocomplete="off">
+      <button aria-label="Run search">→</button>
+    </form>
+    <div id="examples"><button>frozen ocean</button><button>hot lava</button><button>green forest</button></div>
+    <div class="settings">
+      <div id="method"><button aria-pressed="true">Exact</button><button aria-pressed="false">HNSW</button></div>
+      <label>Top <output id="kLabel">5</output><input type="range" id="k" min="1" max="10" value="5"></label>
+    </div>
+    <p id="notice" role="status"></p>
+    <div class="heading"><h2>Nearest worlds</h2><small>Cosine ↓</small></div>
+    <div id="results"></div>
+    <details open>
+      <summary>Query vector <small id="stats"></small></summary>
+      <div id="tokens"></div>
+      <div id="vector" aria-label="First 64 vector values"></div>
+    </details>
+  </aside>
+</main>
+<dialog id="dialog"></dialog>
+</body>
+</html>

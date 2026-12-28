@@ -1,0 +1,55 @@
+* {box-sizing:border-box}
+:root {--ink:#221d3b; --purple:#653cec; --line:#e4e0ef}
+body {margin:0; font:15px system-ui,sans-serif; background:#f9f8ff; color:var(--ink)}
+button,select,input {font:inherit; color:inherit}
+button,select {border:0; background:none; padding:7px 10px; border-radius:9px; font-size:14px; font-weight:600; cursor:pointer}
+button:hover {background:#8067ee20}
+button:active {transform:scale(.95)}
+:focus-visible {outline:3px solid #fe8a50; outline-offset:2px}
+header, .settings, .heading, .tools, .controls, .key {display:flex; align-items:center; gap:10px}
+header {height:72px; padding:0 3%; border-bottom:1px solid var(--line)}
+header strong {font-size:28px; letter-spacing:-1.6px}
+.logo {width:30px; height:30px; border-radius:50%; background:var(--purple); transform:rotate(-28deg); margin-right:4px}
+.logo:before {content:''; position:absolute; inset:8px -9px; border:3px solid var(--ink); border-radius:50%}
+.brand, small, #count {font:13px monospace}
+.brand {margin-left:5px; padding-left:16px; border-left:1px solid #ccc}
+.mode {margin-left:auto; color:#21684f; background:#d9faeb; padding-left:12px; border-radius:30px}
+.mode select {padding-left:1px}
+main {display:grid; grid-template-columns:1fr clamp(365px,32vw,485px); height:calc(100dvh - 72px)}
+aside {padding:26px 7%; overflow:auto}
+h1,h2 {margin:0; letter-spacing:-.05em}
+h1 {font-size:29px; margin-bottom:16px}
+h2 {font-size:20px}
+small {color:#68627a}
+#search {display:flex; padding:5px; border:2px solid var(--purple); border-radius:16px; background:white; box-shadow:0 4px 0 #d9d0ff}
+#query {background:none; border:none; padding:0 12px; width:100%; font-size:18px}
+#search button {background:var(--purple); font-size:25px; width:50px; color:white}
+#examples {display:flex; gap:5px; margin:14px 0 23px; flex-wrap:wrap}
+#examples button,#tokens span {background:#eeeafb; color:#5439aa; border-radius:15px; font-size:12px; padding:5px 9px}
+.settings, .heading {justify-content:space-between}
+.settings {border-bottom:1px solid var(--line); padding-bottom:18px}
+.settings label {font-size:14px; font-weight:bold}
+#method {background:#ebe8f3; border-radius:10px; padding:3px}
+[aria-pressed=true] {background:white; box-shadow:0 1px 4px #24135924}
+#k {width:6vw; min-width:60px; vertical-align:middle; margin-left:10px; accent-color:var(--purple)}
+#notice {color:#a33}
+#results {margin:10px 0 15px}
+.hit {width:100%; display:grid; grid-template-columns:20px 42px auto 60px; text-align:left; gap:6px; align-items:center; border-bottom:1px solid var(--line); padding:8px 4px}
+.hit b {display:block; font-size:16px; overflow:hidden; text-overflow:ellipsis}
+.hit small {text-align:right}
+.hit i {display:block; height:4px; background:var(--purple); margin-top:6px; border-radius:9px}
+summary {font-weight:bold; cursor:pointer}
+summary small {float:right}
+#tokens {display:flex; flex-wrap:wrap; margin:12px 0; gap:5px; overflow-wrap:anywhere}
+#vector {display:flex; gap:2px; align-items:end; height:38px}
+#vector i {flex:1; min-height:4px; border-radius:4px; background:#9a7fff}
+#space {position:relative; overflow:hidden; color:white; background:radial-gradient(ellipse at 55% 45%,#3e357c,#191839 62%,#121129)}
+.sky,#map {position:absolute; inset:0; touch-action:none}
+.tools,.key,.controls {position:absolute; margin:22px}
+#count {text-transform:uppercase; letter-spacing:1px; color:#ccc9f8}
+.tools {inset:0 0 auto; justify-content:space-between}
+.controls {bottom:0; right:0; gap:3px}
+.controls button,#create {background:#ffffff12; border:1px solid #ffffff40; backdrop-filter:blur(10px)}
+.controls button:hover,#create:hover {background:#56508c}
+.key {bottom:8px; font-size:13px; gap:16px}
+.key span:before {content:''; display:inline-block; background:var(--color); width:9px; height:9px; border-radius:50%; margin-right:6px}
