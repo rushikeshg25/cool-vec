@@ -1,26 +1,46 @@
 """HTTP failure and restart behavior with an isolated service."""
 import errno
+import os
+from uuid import uuid4
 import time
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from vec_db.database import db
 
 
-@pytest.fixture(name="application")
-def isolated_app(tmp_path, monkeypatch):
+@pytest.fixture(name="application", params=["sqlite", "postgres"])
+def isolated_app(tmp_path, monkeypatch, request):
     """Use local SQL, deterministic embeddings and fresh vector storage."""
     monkeypatch.setenv("EMBEDDING_PROVIDER", "demo")
     monkeypatch.setenv("VEC_DB_PATH", str(tmp_path / "data"))
     from main import app  # pylint: disable=import-outside-toplevel
-    sql = create_engine(f"sqlite:///{tmp_path}/records.db")
+    admin = None
+    if request.param == "postgres":
+        url = os.getenv("COOL_VEC_TEST_POSTGRES")
+        if not url:
+            pytest.skip("Set COOL_VEC_TEST_POSTGRES for the PostgreSQL test")
+        schema = "api_" + uuid4().hex
+        admin = create_engine(url)
+        with admin.begin() as conn:
+            conn.execute(text(f"CREATE SCHEMA {schema}"))
+        sql = create_engine(url, connect_args={"options": f"-c search_path={schema}"})
+    else:
+        sql = create_engine(f"sqlite:///{tmp_path}/records.db")
     monkeypatch.setattr(db, "engine", sql)
     monkeypatch.setattr(db, "SessionFactory", sessionmaker(sql))
-    yield app
-    sql.dispose()
+    try:
+        yield app
+        assert sql.pool.checkedout() == 0
+    finally:
+        sql.dispose()
+        if admin is not None:
+            with admin.begin() as conn:
+                conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+            admin.dispose()
 
 
 @pytest.mark.parametrize("operation", ["add", "batch", "delete"])
@@ -111,11 +131,34 @@ def test_service_rollover(application, monkeypatch):
         client.delete("/vec/0", headers=users[0])
         assert application.state.vec_db.capacity_info()["remaining"] == 0
     monkeypatch.setenv("VEC_DB_GROW", "true")
+    users[1]["Idempotency-Key"] = "restart"
     batch = {"items": [{"text": "b"}, {"text": "c"}]}
     with TestClient(application, headers=users[1]) as client:
         assert client.post("/vec/batch", json=batch).json()["ids"] == [1, 2]
     with TestClient(application) as client:
+        assert client.post("/vec/batch", headers=users[1], json=batch).json()["ids"] == [1, 2]
         assert application.state.vec_db.capacity_info()["live"] == 2
         for headers, expected in zip(users, [[], [1, 2]]):
-            rows = client.post("/vec/query", headers=headers, json={"text": "b"}).json()
+            rows = client.post("/vec/query", headers=headers,
+                               json={"text": "b", "ids": [1, 2]}).json()
             assert sorted(m["id"] for m in rows) == expected
+
+
+def test_failed_insert_retry(application, monkeypatch):
+    """SQL rollback leaves neither a visible row nor a receipt."""
+    with TestClient(application) as client:
+        user = {"username": "alice", "password": "local-fixture"}
+        client.post("/user/signup", json=user)
+        token = client.post("/user/login", data=user).json()["access_token"]
+        client.headers.update({"Authorization": "Bearer " + token, "Idempotency-Key": "k"})
+
+        def fail(_session):
+            raise OSError("rollback")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(db.SessionFactory.class_, "commit", fail)
+            assert client.post("/vec/add", json={"text": "abc"}).status_code == 503
+        assert client.post("/vec/query", json={"text": "abc"}).json() == []
+        assert client.post("/vec/add", json={"text": "abc"}).json()["id"] == 1
+        assert client.post("/vec/query", json={"text": "abc", "max_distance": 0}).json()[0][
+            "id"] == 1

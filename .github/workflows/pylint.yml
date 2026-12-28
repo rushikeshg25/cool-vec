@@ -31,3 +31,26 @@ jobs:
 
       - name: Analysing the code with pylint
         run: uv run --frozen pylint $(git ls-files '*.py')
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      pg:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ephemeral-test-only
+          POSTGRES_DB: cool_vec_tests
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cool_vec_tests"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: uv sync --frozen --all-groups
+      - name: Test isolated PostgreSQL schemas and API
+        env:
+          COOL_VEC_TEST_POSTGRES: postgresql://postgres:ephemeral-test-only@127.0.0.1:${{ job.services.pg.ports[5432] }}/cool_vec_tests
+        run: uv run --frozen python -m pytest -q tests/test_metadata.py tests/test_pairing.py tests/test_readiness.py --tb=short
