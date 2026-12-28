@@ -462,3 +462,15 @@ Vectors and collection files are plaintext. Checksums detect accidental
 damage, not malicious changes. Restore only trusted backups. SQL commit
 and directory rename cannot be atomic together. After an interrupted restore
 use new empty targets. Verify readiness and sample queries before cutover.
+
+### Service growth
+
+New stores default to VEC_DB_CAPACITY=100000 and VEC_DB_GROW=false.
+Set capacity to a positive integer up to 2147483647 before creation.
+For a fixed v2 store, stop the writer, back up SQL and data, then restart with
+VEC_DB_GROW=true. The existing primary sets the segment width. The manifest
+keeps growth enabled on subsequent opens. Do not remove it. Budget roughly
+width × (4 × dimension + 4) bytes per new segment, plus the WAL, graph
+snapshot and a growing in-memory HNSW index. Allow extra RAM during rebuilds.
+Deletion never frees physical slots. Check store.capacity_info() for live
+rows and remaining provisioned slots. Fixed exhaustion returns 507.

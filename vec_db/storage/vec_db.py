@@ -200,6 +200,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if self.count + size > self.store.capacity and not isinstance(self.store, Segments):
             raise CapacityError("Insufficient vector capacity")
 
+    @serialized
+    def capacity_info(self):
+        """Separate addressable slots from currently searchable records."""
+        return {"capacity": self.store.capacity, "remaining": self.store.capacity - self.count,
+                "live": self.count - len(self.deleted) - len(self.uncommitted),
+                "grow": isinstance(self.store, Segments)}
+
     def _reserve(self, size):
         required = self.count + size
         if required <= self.store.capacity:

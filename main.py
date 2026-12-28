@@ -12,7 +12,7 @@ from vec_db.storage.vec_db import CapacityError
 from vec_db.database import db
 from vec_db.embeddings import configured_embedder
 from api.routers import user, vec
-from api.service_store import service_store
+from api.service_store import service_store, storage_settings
 
 # Embedder setup
 embedder = configured_embedder()
@@ -21,7 +21,7 @@ embedder = configured_embedder()
 async def lifespan(application: FastAPI):
     """Check the metadata binding before opening the writer."""
     with service_store(db.engine, os.getenv("VEC_DB_PATH", "./data"),
-                       embedder.identity) as store:
+                       embedder.identity, **storage_settings()) as store:
         application.state.vec_db = store
         application.state.probe = None
         yield
@@ -75,7 +75,9 @@ async def ready():
 @app.exception_handler(CapacityError)
 async def full_store(_request, _error):
     """Capacity checks run before the WAL commit."""
-    return JSONResponse({"detail": "Vector capacity exhausted"}, status_code=507)
+    return JSONResponse(
+        {"detail": "Vector capacity exhausted. Back up and restart with VEC_DB_GROW=true"},
+        status_code=507)
 
 
 @app.exception_handler(OSError)

@@ -94,3 +94,28 @@ def test_capacity_and_uncertain_write(application, monkeypatch):
         assert response.status_code == 503 and "uncertain" in response.text
         assert client.get("/ready").status_code == 200
         assert len(client.post("/vec/query", json={"text": "test"}).json()) == 1
+
+
+def test_service_rollover(application, monkeypatch):
+    """An existing primary keeps its width and SQL IDs across growth."""
+    monkeypatch.setenv("VEC_DB_CAPACITY", "1")
+    monkeypatch.setenv("VEC_DB_GROW", "false")
+    users = []
+    with TestClient(application) as client:
+        for name in ("alice", "bob"):
+            user = {"username": name, "password": "local-fixture"}
+            client.post("/user/signup", json=user)
+            token = client.post("/user/login", data=user).json()["access_token"]
+            users.append({"Authorization": "Bearer " + token})
+        assert client.post("/vec/add", headers=users[0], json={"text": "a"}).json()["id"] == 0
+        client.delete("/vec/0", headers=users[0])
+        assert application.state.vec_db.capacity_info()["remaining"] == 0
+    monkeypatch.setenv("VEC_DB_GROW", "true")
+    batch = {"items": [{"text": "b"}, {"text": "c"}]}
+    with TestClient(application, headers=users[1]) as client:
+        assert client.post("/vec/batch", json=batch).json()["ids"] == [1, 2]
+    with TestClient(application) as client:
+        assert application.state.vec_db.capacity_info()["live"] == 2
+        for headers, expected in zip(users, [[], [1, 2]]):
+            rows = client.post("/vec/query", headers=headers, json={"text": "b"}).json()
+            assert sorted(m["id"] for m in rows) == expected
