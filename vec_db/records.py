@@ -1,4 +1,5 @@
 """Collection-level record identities and metadata backed by local SQLite."""
+from itertools import batched
 import json
 import math
 import sqlite3
@@ -202,10 +203,12 @@ class Collection:
 
     def _results(self, matches):
         results = []
-        for match in matches:
-            key, = self.sql.execute("SELECT key FROM records WHERE slot=?",
-                                    (match["id"],)).fetchone()
-            results.append({**match, "id": json.loads(key)})
+        for block in batched(matches, 256):
+            placeholders = ",".join("?" for _ in block)
+            keys = dict(self.sql.execute(
+                f"SELECT slot,key FROM records WHERE slot IN ({placeholders})",
+                [m["id"] for m in block]))
+            results.extend({**m, "id": json.loads(keys[m["id"]])} for m in block)
         return results
 
     @serialized
@@ -229,11 +232,10 @@ class Collection:
             rows = self.sql.execute("SELECT slot,attrs FROM records WHERE slot IS NOT NULL")
             for slot, encoded in rows:
                 attrs = json.loads(encoded)
-                if not where or all(key in attrs and equal(attrs[key], v)
-                                    for key, v in where.items()):
+                if all(key in attrs and equal(attrs[key], v) for key, v in where.items()):
                     yield slot
 
-        matches = self.engine.exact(vector, k, eligible())
+        matches = self.engine.exact(vector, k, eligible() if where else None)
         return self._results([m for m in matches
                               if max_distance is None or m["distance"] <= max_distance])
 

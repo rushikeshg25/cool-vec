@@ -69,3 +69,17 @@ def test_json_types(tmp_path):
     with catalog.open("notes") as records:
         for i, value in enumerate([False, 0.0, None]):
             assert [r["id"] for r in records.query([1, 0], where={"x": [{"v": value}]})] == [i]
+
+
+def test_ranked_lookup_count(tmp_path):
+    """No attribute scan and one key lookup per block, preserving ties."""
+    with Catalog(tmp_path, owner="a").create("notes", dim=2) as docs:
+        keys = [str(i) if i % 2 else i for i in range(257)]
+        for start in range(0, len(keys), 128):
+            docs.add_batch([{"record_id": key, "vector": [1, 0]}
+                            for key in keys[start:start+128]])
+        statements = []
+        docs.sql.set_trace_callback(statements.append)
+        assert [m["id"] for m in docs.query([1, 0], 257, where={})] == keys
+        assert len(statements) == 2
+        assert all("attrs" not in stmt for stmt in statements)
