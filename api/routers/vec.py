@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 from vec_db import get_db, Metadata, DistanceMetric, get_distance
 from vec_db.storage import VecDB
-from vec_db.models import Dataset
+from vec_db.models import Dataset, User
 from ..auth import get_current_user
 
 router = APIRouter(prefix="/vec", tags=["vec"])
@@ -50,6 +50,26 @@ def recover(db, vdb):
         raise
 
 
+def embed(embedder, texts):
+    """Finish all provider work before entering a writer transaction."""
+    try:
+        if len(texts) > 1 and hasattr(embedder, "embed_batch"):
+            vectors = embedder.embed_batch(texts)
+        else:
+            vectors = [embedder.embed_text(text) for text in texts]
+        if len(vectors) != len(texts):
+            raise ValueError("Incomplete batch")
+        return vectors
+    except Exception as exc:
+        raise HTTPException(502, "Embedding provider failed") from exc
+
+
+def require_user(db, user_id):
+    """Recheck after embedding in case the account disappeared."""
+    if db.get(User, user_id, populate_existing=True) is None:
+        raise HTTPException(401, "Account unavailable")
+
+
 @router.post("/add")
 def add_vector(
     req: VecAddRequest,
@@ -59,11 +79,15 @@ def add_vector(
     embedder=Depends(get_embedder),
 ):
     """Embed and add a new vector."""
-    vec = embedder.embed_text(req.text)
+    user_id = current_user.id
+    db.rollback()
+    vdb.check_capacity(1)
+    vec, = embed(embedder, [req.text])
     with vdb.lock:
+        require_user(db, user_id)
         try:
             vec_id = vdb.add(vec)
-            db.add(Metadata(user_id=current_user.id, vec_id=vec_id, text=req.text))
+            db.add(Metadata(user_id=user_id, vec_id=vec_id, text=req.text))
             db.commit()
         except Exception as exc:
             recover(db, vdb)
@@ -201,8 +225,12 @@ def query_vectors(
     embedder=Depends(get_embedder),
 ):
     """Search eligible records without inserting the query."""
-    query = req.vector if req.vector is not None else embedder.embed_text(req.text)
-    eligible = db.query(Metadata).filter(Metadata.user_id == current_user.id)
+    user_id, metric = current_user.id, current_user.distance_algo
+    query = req.vector
+    if query is None:
+        db.rollback()
+        query, = embed(embedder, [req.text])
+    eligible = db.query(Metadata).filter(Metadata.user_id == user_id)
     if req.ids is not None:
         eligible = eligible.filter(Metadata.vec_id.in_(req.ids))
     if req.text_prefix is not None:
@@ -210,7 +238,7 @@ def query_vectors(
     candidates = eligible.with_entities(Metadata.vec_id).yield_per(512)
     try:
         matches = vdb.exact(query, req.k, (row.vec_id for row in candidates),
-                            metric=current_user.distance_algo)
+                            metric=metric)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid query vector") from exc
     selected = {m["id"]: m for m in matches
@@ -234,11 +262,15 @@ def add_batch(
     embedder=Depends(get_embedder),
 ):
     """Validate embeddings before one grouped insert and one SQL transaction."""
-    vectors = [embedder.embed_text(item.text) for item in req.items]
+    user_id = current_user.id
+    db.rollback()
+    vdb.check_capacity(len(req.items))
+    vectors = embed(embedder, [item.text for item in req.items])
     with vdb.lock:
+        require_user(db, user_id)
         try:
             ids = vdb.add_batch(vectors)
-            db.add_all([Metadata(user_id=current_user.id, vec_id=idx, text=item.text)
+            db.add_all([Metadata(user_id=user_id, vec_id=idx, text=item.text)
                         for idx, item in zip(ids, req.items)])
             db.commit()
         except Exception as exc:

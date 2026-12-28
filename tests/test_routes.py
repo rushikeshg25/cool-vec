@@ -127,3 +127,33 @@ def test_batch_service(records):
     assert result["ids"] == [3, 4]
     rows = records.db.query(Metadata).filter(Metadata.vec_id >= 3).order_by(Metadata.vec_id)
     assert [row.text for row in rows] == ["red", "blue"]
+
+
+def test_provider_connection(engine, tmp_path):
+    """Even a pool of one has a connection available during provider work."""
+    sql = create_engine("sqlite:///" + str(tmp_path / "test.db"), pool_size=1,
+                        max_overflow=0, pool_timeout=0.2)
+    Base.metadata.create_all(sql)
+    calls = []
+
+    def batch(texts):
+        with Session(sql) as other:
+            assert other.query(User).count() == 1
+        calls.append(texts)
+        return [[1, 0]]
+
+    with Session(sql) as session:
+        user = User(username="a", hashed_password="fixture")
+        session.add(user)
+        session.commit()
+        provider = SimpleNamespace(embed_batch=batch)
+        req = vec.BatchRequest(items=[{"text": "a"}, {"text": "b"}])
+        with pytest.raises(HTTPException) as error:
+            vec.add_batch(req, user, session, engine, provider)
+        assert error.value.status_code == 502
+        assert calls == [["a", "b"]] and not engine.count
+        engine.add_batch([[1, 0]]*15)
+        with pytest.raises(RuntimeError):
+            vec.add_batch(req, user, session, engine, provider)
+        assert len(calls) == 1
+    sql.dispose()
