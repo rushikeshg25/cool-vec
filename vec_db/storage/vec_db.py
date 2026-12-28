@@ -311,13 +311,15 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         return self.store.get_batch(ids)
 
     @serialized
-    def search(self, query_vec: List[float], k: int = 5, *, metric=None) -> List[dict]:
+    def search(
+        self, query_vec: List[float], k: int = 5, *, metric=None, weights=None
+    ) -> List[dict]:
         """Search for the k nearest neighbors of a query vector."""
         if not isinstance(k, int) or k < 1:
             raise ValueError("k must be positive")
         space = self.hnsw.space
-        if metric is not None and metric != GRAPH_METRICS[space]:
-            return self.exact(query_vec, k, metric=metric)
+        if weights is not None or metric not in (None, GRAPH_METRICS[space]):
+            return self.exact(query_vec, k, metric=metric, weights=weights)
         query = validate_vector(query_vec, self.dim, space == "cosine")
         ids, distances = self.hnsw.search(query, k=k)
         if space == "l2":
@@ -331,7 +333,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
 
     @serialized
     def exact(  # pylint: disable=too-many-arguments
-        self, query, k=5, eligible=None, *, exclude=None, metric=None, block_size=512
+        self, query, k=5, eligible=None, *, exclude=None, metric=None, block_size=512, weights=None
     ):
         """Rank unique eligible IDs by distance then row ID, excluding self if supplied."""
         if metric is None:
@@ -341,14 +343,17 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         ids = range(self.count) if eligible is None else eligible
         candidates = (i for i in ids if i != exclude
                       and i not in self.deleted and i not in self.uncommitted)
-        return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size)
+        return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size,
+                     weights=weights)
 
     @serialized
-    def filtered_search(self, query, k, eligible, metric=None):
+    def filtered_search(  # pylint: disable=too-many-arguments
+        self, query, k, eligible, metric=None, *, weights=None
+    ):
         """Try matching graph space, with an exact fallback for small or sparse sets."""
         space = GRAPH_METRICS[self.hnsw.space]
-        if metric is not None and metric != space:
-            return self.exact(query, k, eligible, metric=metric)
+        if weights is not None or metric not in (None, space):
+            return self.exact(query, k, eligible, metric=metric, weights=weights)
         allowed = set(eligible).difference(self.deleted, self.uncommitted)
         if len(allowed) >= max(128, 2*k):
             row = validate_vector(query, self.dim, space == DistanceMetric.COSINE)

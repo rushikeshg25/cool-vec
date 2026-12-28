@@ -14,16 +14,34 @@ def norm(a):
     return float(np.linalg.norm(np.asarray(a, dtype=float)))
 
 
-def get_distance(vec1, vec2, metric: DistanceMetric) -> float:
+def weight_scale(metric, weights, dim):
+    """Validate once before scanning and return the multipliers for weighted L2."""
+    if weights is None:
+        return None
+    if metric not in (DistanceMetric.WEIGHTED_EUCLIDEAN, DistanceMetric.EUCLIDEAN):
+        raise ValueError("Weights require Euclidean distance")
+    values = np.asarray(weights)
+    if values.shape != (dim,) or values.dtype.kind not in "iuf":
+        raise ValueError("Expected one numeric weight per dimension")
+    values = values.astype(float)
+    if not np.isfinite(values).all() or (values < 0).any() or not values.any():
+        raise ValueError("Use finite nonnegative weights with at least one positive weight")
+    return np.sqrt(values)
+
+
+def get_distance(vec1, vec2, metric: DistanceMetric, *, weights=None) -> float:
     """Return a lower-is-closer distance for two finite vectors."""
     left, right = np.asarray(vec1, dtype=float), np.asarray(vec2, dtype=float)
     if left.ndim != 1 or not left.size or left.shape != right.shape:
         raise ValueError("Distance requires equal nonempty dimensions")
     if not np.isfinite(left).all() or not np.isfinite(right).all():
         raise ValueError("Distance requires finite components")
+    scale = weight_scale(metric, weights, len(left))
+    if scale is not None:
+        return float(np.hypot.reduce((left - right) * scale))
     if metric == DistanceMetric.MANHATTAN:
         return float(np.abs(left - right).sum())
-    if metric == DistanceMetric.EUCLIDEAN:
+    if metric in (DistanceMetric.EUCLIDEAN, DistanceMetric.WEIGHTED_EUCLIDEAN):
         return norm(left - right)
     if metric == DistanceMetric.DOT_PRODUCT:
         return -dot(left, right)

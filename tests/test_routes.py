@@ -238,3 +238,15 @@ def test_score_override(records):
     query = vec.SearchRequest(vector=[1, 0], metric="manhattan", max_distance=1)
     assert [row["id"] for row in vec.query_vectors(query, *args)] == [0]
     assert vec.calculate_distance(0, 2, *args)["distance"] == 1
+
+
+def test_weight_override(records):
+    """Respect per-query weights on every scoring route."""
+    args = (records.user, records.db, records.store)
+    opts = {"metric": DistanceMetric.WEIGHTED_EUCLIDEAN, "weights": [0, 4]}
+    assert vec.calculate_distance(0, 2, *args, **opts)["distance"] == 2
+    assert vec.get_k_similar_vectors(0, 1, *args, **opts)[0]["distance"] == 2
+    req = vec.SearchRequest(vector=[1, 0], **opts, approximate=True)
+    assert [m["distance"] for m in vec.query_vectors(req, *args)] == [0, 2]
+    with pytest.raises(HTTPException):
+        vec.query_vectors(vec.SearchRequest(text="ice", weights=[1]), *args)

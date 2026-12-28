@@ -221,6 +221,16 @@ Embedded `search`, `exact` and collection `query` accept a `DistanceMetric`
 using the `metric` keyword. In Flavor Lab, **Compare scores** shows the
 winners side by side for the same preferences.
 
+For weighted Euclidean distance, use `metric=DistanceMetric.WEIGHTED_EUCLIDEAN`
+and `weights=[1, 0, 4]` on a three-dimensional query. The distance is the square
+root of the sum of weighted squared differences. A zero weight ignores that
+dimension. Weights must be finite, nonnegative and match the dimension, with
+at least one positive value. Omitted weights mean equal importance. Weighted
+queries always scan eligible rows. The original Euclidean option also accepts
+weights. Send `"metric":"weighted_euclidean"` with a `weights` array to
+`/vec/query`, or repeat `weights` in the similarity or distance URL.
+In Flavor Lab choose **Weighted Euclidean** to adjust each flavor's importance.
+
 Use `db.exact(query, metric=DistanceMetric.MANHATTAN)` for the sum of absolute
 differences (L1). It also works with `get_distance` and `filtered_search`.
 L1 is a query-time option. Use an L2 store if you need to insert zero vectors.

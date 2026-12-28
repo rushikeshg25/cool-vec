@@ -33,13 +33,22 @@ def test_api_example(tmp_path, monkeypatch):
         assert [r["id"] for r in responses["Filtered text"]] == [1]
         assert len(responses["Raw vector"]) == 2
         assert client.post("/vec/query", json={"text": "ice", "ids": [0]}).json() == []
-        for endpoint in ("/vec/similarity?vec_id=1", "/vec/distance?id1=1&id2=2"):
-            assert client.post(endpoint + "&metric=manhattan").status_code == 200
-            assert client.post(endpoint + "&metric=typo").status_code == 422
-        request = {"text": "ice", "metric": "dot_product"}
-        assert client.post("/vec/query", json=request).status_code == 200
-        assert client.post("/vec/query", json={**request, "metric": "typo"}).status_code == 422
+        check_request_metrics(client)
     sql.dispose()
+
+
+def check_request_metrics(client):
+    """Exercise the public body and query string on an authenticated session."""
+    for endpoint in ("/vec/similarity?vec_id=1", "/vec/distance?id1=1&id2=2"):
+        assert client.post(endpoint + "&metric=manhattan").status_code == 200
+        assert client.post(endpoint + "&metric=typo").status_code == 422
+        invalid = endpoint + "&metric=weighted_euclidean&weights=1&weights=2"
+        assert client.post(invalid).status_code == 422
+    request = {"text": "ice", "metric": "dot_product"}
+    assert client.post("/vec/query", json=request).status_code == 200
+    weighted = {"text": "ice", "metric": "weighted_euclidean", "weights": [2]*3072}
+    assert client.post("/vec/query", json=weighted).status_code == 200
+    assert client.post("/vec/query", json={**request, "metric": "typo"}).status_code == 422
 
 
 def execute(client, item):

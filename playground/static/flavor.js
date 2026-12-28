@@ -15,6 +15,12 @@ const rules = {
     explain: 'Add the four absolute gaps. A gap of four counts the same as four gaps of one.',
     score: d => String(d),
   },
+  weighted: {
+    name: 'Weighted Euclidean', label: 'Distance', column: 'Weight × gap²',
+    hint: 'Adjust importance below. Each weight multiplies a squared gap before the exact scan ranks dishes.',
+    explain: 'Multiply each squared gap by its importance. Add these values and take the square root. Zero ignores a flavor.',
+    score: d => d.toFixed(2),
+  },
   cosine: {
     name: 'Cosine similarity', label: 'Cosine', column: 'Product',
     hint: 'Higher is better. Matching proportions score 1, even at different intensities.',
@@ -28,6 +34,8 @@ const rules = {
     score: d => String(-d),
   },
 };
+const defaultWeights = [1, 1, 1, 3];
+let weights = defaultWeights.slice();
 const detail = $('detail');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let vector = initial.slice();
@@ -48,7 +56,7 @@ function element(tag, text, className) {
 async function request(url, signal, extras = {}) {
   const response = await fetch(url, {
     method: 'POST', headers: {'Content-Type': 'application/json', 'X-Orbit': '1'},
-    body: JSON.stringify({vector, metric, ...extras}), signal,
+    body: JSON.stringify({vector, metric, weights, ...extras}), signal,
   });
   if (!response.ok) throw new Error('Search unavailable');
   return response.json();
@@ -72,7 +80,30 @@ const sliders = flavors.map((name, i) => {
   return input;
 });
 
+const importance = flavors.map((name, i) => {
+  const label = element('label', name);
+  label.dataset.i = i;
+  const input = element('input');
+  input.type = 'range';
+  input.min = 0;
+  input.max = 5;
+  input.setAttribute('aria-label', name + ' importance');
+  const value = element('output');
+  input.oninput = () => {
+    weights[i] = Number(input.value);
+    update(65);
+  };
+  label.append(value, input);
+  $('weights').append(label);
+  return {input, value};
+});
+
 function drawVector() {
+  $('importance').hidden = metric !== 'weighted';
+  importance.forEach(({input, value}, i) => {
+    input.value = weights[i];
+    value.value = '×' + weights[i];
+  });
   const digits = vector.map((value, i) => {
     const slider = sliders[i];
     slider.value = value;
@@ -92,17 +123,22 @@ function busy(state) {
   $('results').setAttribute('aria-busy', String(state));
   $('results').inert = state;
   $('scores').disabled = $('math').disabled = $('expand').disabled = state;
-  $('compare').disabled = state || metric === 'manhattan';
-  $('compare').hidden = metric === 'manhattan';
+  $('compare').hidden = ['manhattan', 'weighted'].includes(metric);
+  $('compare').disabled = state || $('compare').hidden;
 }
 
 function update(delay = 0) {
   clearTimeout(timer);
   pending?.abort();
+  if (metric !== 'weighted' && !weights.some(Boolean)) weights = defaultWeights.slice();
   drawVector();
   busy(true);
   $('error').hidden = $('retry').hidden = true;
   $('ranking-caption').textContent = rules[metric].hint;
+  if (metric === 'weighted' && !weights.some(Boolean)) {
+    showError('Raise at least one importance setting so the dishes can be compared.', false);
+    return;
+  }
   if (metric === 'cosine' && !vector.some(Boolean)) {
     showError('Cosine needs a direction. Raise any slider above zero or choose Euclidean distance.', false);
     return;
@@ -157,6 +193,14 @@ function reason(hit, differences) {
     return flavors[i] + ' contributes the most here. Your ' + vector[i] + ' times the dish’s ' +
       hit.vector[i] + ' adds ' + max + ' points.';
   }
+  if (metric === 'weighted') {
+    const parts = differences.map((d, i) => d*d*weights[i]);
+    const largest = Math.max(...parts);
+    if (!largest) return 'All the flavors you gave weight to match your settings.';
+    const i = parts.indexOf(largest);
+    return flavors[i] + ' contributes the most here. Its weight of ' + weights[i] +
+      ' adds ' + largest + ' to the squared distance.';
+  }
   const words = ['hotter', 'sweeter', 'tangier', 'crunchier'];
   const equal = differences.filter(d => !d).length;
   if (equal === 4) return 'All four ratings match your settings. The distance between these two vectors is zero.';
@@ -200,9 +244,10 @@ function choose(index) {
     const row = element('tr');
     row.dataset.i = i;
     const gap = Math.abs(differences[i]);
-    const last = rule.column === 'Gap'
+    let last = rule.column === 'Gap'
       ? element('td', gap || '✓ 0', !gap ? 'same' : '')
       : element('td', vector[i] * hit.vector[i]);
+    if (metric === 'weighted') last = element('td', weights[i] * gap * gap);
     row.append(element('td', name), element('td', vector[i]), element('td', hit.vector[i]), last);
     return row;
   }));
@@ -255,6 +300,8 @@ function showMath() {
   let work = products.join(' + ') + ' = ' + dot;
   if (metric === 'euclidean') {
     work = '√(' + gaps.map(v => v + '²').join(' + ') + ')\n= √' + squares + ' ≈ ' + rule.score(selected.distance);
+  } else if (metric === 'weighted') {
+    work = '√(' + gaps.map((v, i) => weights[i] + '×' + v + '²').join(' + ') + ') ≈ ' + rule.score(selected.distance);
   } else if (metric === 'manhattan') {
     work = gaps.join(' + ') + ' = ' + rule.score(selected.distance);
   } else if (metric === 'cosine') {
@@ -408,6 +455,7 @@ $('expand').onclick = () => {
 $('restart').onclick = () => {
   metric = $('metric').value = 'euclidean';
   vector = initial.slice();
+  weights = defaultWeights.slice();
   update();
 };
 $('shuffle').onclick = () => {
