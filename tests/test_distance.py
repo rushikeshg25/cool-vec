@@ -16,6 +16,7 @@ def test_numeric_agreement(dim):
     cosine = 1 - dot / (math.hypot(*x) * math.hypot(*y))
     for metric, expected in [(DistanceMetric.COSINE, cosine),
                              (DistanceMetric.EUCLIDEAN, math.dist(x, y)),
+                             (DistanceMetric.MANHATTAN, sum(abs(i-j) for i, j in zip(x, y))),
                              (DistanceMetric.DOT_PRODUCT, -dot)]:
         assert get_distance(a, y, metric) == pytest.approx(expected, abs=1e-10, rel=1e-10)
 

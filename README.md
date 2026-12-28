@@ -13,7 +13,9 @@ Cool Vec searches the ratings for heat, sweetness, tang and crunch.
    Select **See the math** to check the distance of √2.
 2. Lower Crunch from 8 to 2. Chili ramen moves to first place.
    Click any menu result to compare it with your preferences.
-3. The menu uses an exact scan. Change the scoring rule above the menu to
+3. Try `[4, 4, 3, 8]`. Manhattan picks Korean fried chicken because it
+   adds the gaps directly. Euclidean picks the double cheeseburger.
+   The menu uses an exact scan. Change the scoring rule above the menu to
    compare straight-line distance (Euclidean), proportions (cosine) or
    weighted intensity (dot product). The last two display higher-is-better
    scores. Dishes with equal scores share the same rank.
@@ -209,6 +211,11 @@ Embeddings must match the configured dimension and contain finite float32 values
 Cosine requires nonzero vectors. Lower scores are closer. Cosine uses one minus
 normalized similarity, L2 uses ordinary Euclidean distance and inner product uses
 negative dot product. The service ranks only the authenticated user’s records by exact distance using their selected metric. This scans their eligible rows. Set approximate=true in the query body or similarity URL for opt-in HNSW. It collects eligible IDs in memory and reranks candidates exactly. Small sets, incompatible metrics and incomplete candidates fall back to exact search.
+
+Use `db.exact(query, metric=DistanceMetric.MANHATTAN)` for the sum of absolute
+differences (L1). It also works with `get_distance` and `filtered_search`.
+L1 is a query-time option. Use an L2 store if you need to insert zero vectors.
+HNSW cannot score Manhattan, so filtered L1 searches always scan eligible rows.
 
 Use `db.exact(query, k=10, eligible=ids, exclude=query_id)` for an exact scan over unique eligible IDs. It returns up to k rows in ascending distance and ID order. The default block size is 512 rows. The standalone `storage.exact.top_k` scan only needs a store.
 

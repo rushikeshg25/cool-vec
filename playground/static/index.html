@@ -95,6 +95,7 @@
           <span class="sr">Scoring rule</span>
           <select id="metric">
             <option value="euclidean">Euclidean distance</option>
+            <option value="manhattan">Manhattan distance</option>
             <option value="cosine">Cosine similarity</option>
             <option value="dot">Dot product</option>
           </select>
@@ -117,7 +118,7 @@
   <p>A vector is an ordered list of numbers. The sliders give us heat, sweetness, tang and crunch, each from 0 to 10. Each dish has four sample ratings in that same order.</p>
   <div class="equation" id="example"></div>
   <h3>Score each pair</h3>
-  <p>Euclidean distance measures the size of the gaps. Cosine similarity compares the proportions. Dot product rewards high ratings where your preferences are high. Change the scoring rule above the menu to try all three.</p>
+  <p>Euclidean distance gives large gaps extra weight. Manhattan adds up the gaps directly. Cosine similarity compares the proportions. Dot product rewards high ratings where your preferences are high. Change the scoring rule above the menu to try each one.</p>
   <h3>Find the neighbors</h3>
   <p>The menu uses an exact scan of all 12 dishes. HNSW is a shortcut through a graph of related recipes. It can miss a close result. Compare searches to run both with the same scoring rule.</p>
   <p class="note">Try resetting, then lower Crunch from 8 to 2. Watch which dish moves into first place.</p>

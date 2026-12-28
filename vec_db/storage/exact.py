@@ -12,6 +12,8 @@ def scores(rows, query, metric):
     """Compute one block in double precision."""
     if metric == DistanceMetric.DOT_PRODUCT:
         return -(rows @ query)
+    if metric == DistanceMetric.MANHATTAN:
+        return np.abs(rows - query).sum(axis=1)
     if metric == DistanceMetric.EUCLIDEAN:
         return np.linalg.norm(rows - query, axis=1)
     if metric != DistanceMetric.COSINE:

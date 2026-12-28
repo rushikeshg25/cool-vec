@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from vec_db import DistanceMetric, get_distance
+from vec_db import DistanceMetric, VecDB, get_distance
 
 
 @pytest.mark.parametrize("metric", list(DistanceMetric))
@@ -30,3 +30,14 @@ def test_duplicate_candidates(engine):
         ids = iter([1, 1, 2, 0, 0, 1, 3, 3])
         hits = engine.exact([1, 0], k, ids, exclude=3, block_size=2)
         assert [h["id"] for h in hits] == [0, 1]
+
+
+def test_manhattan_fallback(tmp_path):
+    """A mismatched graph cannot supply L1 candidates, even above the graph threshold."""
+    metric = DistanceMetric.MANHATTAN
+    with VecDB(tmp_path, 2, 128) as engine:
+        engine.add_batch([[5, 0], [3, 3], [0, 1]] + [[8, 9]]*125)
+        engine.delete(2)
+        assert engine.exact([0, 0], 1, metric=DistanceMetric.EUCLIDEAN)[0]["id"] == 1
+        assert engine.filtered_search([0, 0], 1, range(128), metric=metric) == [
+            {"id": 0, "distance": 5.0}]
