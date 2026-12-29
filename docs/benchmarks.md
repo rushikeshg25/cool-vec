@@ -1,0 +1,64 @@
+# Benchmarks and experiments
+
+## Engine benchmarks on Linux
+
+```bash
+uv run --frozen python benchmark.py > smoke.json
+OPENBLAS_NUM_THREADS=1 uv run --frozen python benchmark.py --rows 10000 --dim 128 --queries 200 --warmup 20 --k 10 --ef 80 --stride 2 --interval 1000 > larger.json
+```
+
+Use the same seed, hardware, BLAS thread settings and configuration when comparing revisions.
+Each run creates a fresh temporary database. Build time includes insertions and a
+final checkpoint. Restart measures a clean reopen. Queries after the discarded
+warm-up use the same eligible IDs for HNSW and exact search. Stride 1 measures
+VecDB search, larger strides measure the native filter over every nth label.
+Latency and QPS exclude the exact reference, HTTP, embedding and SQL.
+Peak RSS includes generated data and interpreter overhead. Allocation uses
+filesystem blocks. Payload write amplification divides raw rows, redo frames
+and serialized graph snapshots by raw vector bytes. It excludes headers,
+manifests, checksums outside the log and filesystem overhead. Physical device
+writes require separate measurement.
+
+## Experimental Python HNSW
+
+Run `OPENBLAS_NUM_THREADS=1 python -m experiments.compare_graph python` and
+repeat with `native`. Both build a cosine graph with M=12, construction
+breadth 64 and query breadth 50. On a local 1,000 × 64 fixture and 50 held-out
+queries, the Python version achieved 86% recall@10, 1,895 queries/s and a
+0.55 s build. The native backend achieved 96.8%, 28,947 queries/s and 0.04 s.
+Observed process RSS deltas were 2,024 and 2,976 KiB respectively. Small RSS
+deltas include allocator effects and are not estimates at scale.
+
+The experimental implementation preserves a bidirectional path at each level
+when pruning neighbors. It reconstructs from ordered inputs on load and deletion.
+Its JSON files are independent of production indexes. Keep the native default.
+
+## Precision and memory experiment
+
+Run `OPENBLAS_NUM_THREADS=1 python -m experiments.precision ranking --rows 4000 --dim 256`.
+Repeat in fresh processes with `store` and `graph` for separate memory measurements.
+In an earlier local Linux run, a seeded sample of 50 queries produced these results.
+
+| Rows × dimensions | Store allocated / mapped RSS (KiB) | Graph allocated / process RSS increase (KiB) |
+| --- | ---: | ---: |
+| 1,000 × 64 | 256 / 256 | 520 / 3,724 |
+| 4,000 × 256 | 4,020 / 4,016 | 5,080 / 8,856 |
+
+Store RSS counts mapped file pages. Native graph RSS also includes allocator
+and worker overhead. Disk allocation uses filesystem blocks.
+
+| Encoding at 4,000 × 256 | Retained bytes | Recall@10 | Median query (µs) |
+| --- | ---: | ---: | ---: |
+| float32 | 4,096,000 | 100% | 157 |
+| float16 | 2,048,000 | 100% | 1,102 |
+| int8 and float32 scales | 1,040,000 | 98.2% | 272 |
+| float16 and float32 rerank | 6,144,000 | 100% | 1,133 |
+| int8 and float32 rerank | 5,136,000 | 100% | 318 |
+
+The isolated experiment ranks unit vectors by dot product and optionally scores
+the best 40 candidates again using original values. Timings include conversions
+during scoring. Retained bytes exclude query scratch buffers. These encodings
+are experimental and incompatible with the v2 float32 file layout. Keep
+float32 as the default until the trade-offs are measured on application data.
+
+See [bounded read measurements](paging.md) for a reproducible Linux memory-pressure test and guidance on read lifetimes.

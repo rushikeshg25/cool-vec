@@ -1,4 +1,4 @@
-# Cool Vec roadmap
+# Slate Vec DB roadmap
 
 The [project tour](project-guide/README.md) covers shipped features.
 See [storage and recovery](storage.md) for operations and

@@ -1,4 +1,4 @@
-"""Main entry point for the Cool Vec FastAPI application."""
+"""Main entry point for the Slate Vec DB FastAPI application."""
 import asyncio
 import errno
 import os
@@ -28,7 +28,7 @@ async def lifespan(application: FastAPI):
         if not store.closed:
             store.checkpoint()
 
-app = FastAPI(title="Cool Vec", lifespan=lifespan)
+app = FastAPI(title="Slate Vec DB", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
