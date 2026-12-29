@@ -40,3 +40,24 @@ def test_duplicate_centroids(tmp_path):
                         {"metric": DistanceMetric.MANHATTAN}):
             with pytest.raises(ValueError):
                 docs.ivf_search([1, 1], **options)
+
+
+def test_adaptive_probes(tmp_path):
+    """An ambiguous query covers more lists and sparse eligibility still widens."""
+    with VecDB(tmp_path, 12, 12, "l2") as db:
+        rows = np.eye(12)
+        db.add_batch(rows)
+        profile = {}
+
+        def search(query, eligible=None):
+            return db.ivf_search(query, 1, eligible, nlist=12, nprobe="auto", profile=profile)
+
+        assert search(rows[0]) == db.exact(rows[0], 1)
+        assert profile["probed"] == 2
+        search(np.zeros(12))
+        assert profile["probed"] == 6
+        assert search(rows[0], [11]) == db.exact(rows[0], 1, [11])
+        assert search(rows[0], []) == []
+        assert profile["probed"] == 12
+        with pytest.raises(ValueError):
+            db.ivf_search(rows[0], nprobe="adaptive")

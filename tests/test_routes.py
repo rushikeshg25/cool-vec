@@ -257,7 +257,11 @@ def test_ivf_query(records):
     args = (records.user, records.db, records.store)
     request = vec.SearchRequest(vector=[1, 0], strategy="ivf_flat", ids=[1, 2], nprobe=1)
     assert vec.query_vectors(request, *args) == [{"id": 2, "distance": 1, "text": "2"}]
-    for kwargs in ({"strategy": "ivf_flat", "approximate": True}, {"nprobe": 2}):
+    auto = vec.SearchRequest(vector=[1, 0], strategy="ivf_flat", ids=[1, 2], nprobe="auto")
+    assert vec.query_vectors(auto, *args) == [{"id": 2, "distance": 1, "text": "2"}]
+    for kwargs in ({"strategy": "ivf_flat", "approximate": True}, {"nprobe": 2},
+                   {"nprobe": "auto"}, {"strategy": "ivf_flat", "nprobe": True},
+                   {"strategy": "ivf_flat", "nprobe": "1"}):
         with pytest.raises(ValueError):
             vec.SearchRequest(vector=[1, 0], **kwargs)
 

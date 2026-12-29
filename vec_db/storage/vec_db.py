@@ -470,7 +470,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes,too-many-public-met
     ):
         """Probe centroid lists, then score eligible original rows exactly."""
         positive(nlist, 256, "nlist")
-        positive(nprobe, nlist, "nprobe")
+        if not isinstance(nprobe, str) or nprobe != "auto":
+            positive(nprobe, nlist, "nprobe")
         check_k(k)
         if metric is None:
             metric = GRAPH_METRICS[self.hnsw.space]

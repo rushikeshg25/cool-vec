@@ -4,6 +4,14 @@ import numpy as np
 from .clusters import assign, blocks, squared, train, training_rows
 
 
+def adaptive_probes(distances):
+    """Use more lists when the nearest center is no closer than a typical one."""
+    # Squared distances keep this ratio independent of the vector scale.
+    median = np.median(distances)
+    ambiguity = distances.min() / median if median else 1.0
+    return min(len(distances), max(2, int(np.ceil(len(distances) * ambiguity / 2))))
+
+
 class InvertedFile:
     """One in-memory snapshot of live labels, grouped by nearest centroid."""
 
@@ -66,7 +74,10 @@ class InvertedFile:
         """Widen sparse probes until at least k allowed rows or all lists are exhausted."""
         allowed = set(eligible) if eligible is not None else None
         ids = []
-        order = np.argsort(squared(self.centers, point), kind="stable")
+        distances = squared(self.centers, point)
+        order = np.argsort(distances, kind="stable")
+        if nprobe == "auto":
+            nprobe = adaptive_probes(distances)
         probes = 0
         for probes, label in enumerate(order, 1):
             ids.extend(int(i) for i in self.postings[label] if allowed is None or i in allowed)
