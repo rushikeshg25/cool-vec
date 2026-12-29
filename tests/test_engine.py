@@ -1,4 +1,6 @@
 """Storage smoke tests."""
+import weakref
+
 import numpy as np
 import pytest
 
@@ -25,3 +27,14 @@ def test_invalid_dimension(engine):
     with pytest.raises(ValueError):
         engine.add([1])
     assert engine.count == 0
+
+
+def test_close_releases_graph(engine):
+    """A closed handle may stay in scope long after its graph is no longer needed."""
+    engine.add([1, 0])
+    graph = weakref.ref(engine.hnsw)
+    engine.close()
+    engine.close()
+    assert graph() is None
+    with pytest.raises(RuntimeError, match="closed"):
+        engine.search([1, 0])
