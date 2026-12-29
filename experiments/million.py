@@ -34,6 +34,13 @@ def ivf_settings(args):
     return IVF
 
 
+def pq_settings(args):
+    """Use the full byte range while holding code width and reranking fixed."""
+    if getattr(args, "profile", "baseline") == "recall":
+        return {**PQ, "levels": 256, "refine": True}
+    return PQ
+
+
 def ingest(db, rng, rows):
     """Time streaming ingest and graph construction, then the final checkpoint."""
     db.hnsw.index.set_num_threads(1)
@@ -91,7 +98,7 @@ def run(args):
             db.hnsw.index.set_num_threads(1)
             methods = {"exact": db.exact, "hnsw": db.search,
                        "ivf_flat": partial(db.ivf_search, **ivf_settings(args)),
-                       "pq": partial(db.pq_search, **PQ)}
+                       "pq": partial(db.pq_search, **pq_settings(args))}
             truth = None
             results["search"] = {}
             for name, search in methods.items():
@@ -117,7 +124,7 @@ def main():
     print(json.dumps({
         "config": {**vars(args), "batch": BATCH, "metric": "cosine", "hnsw": graph_settings(args),
                    "ivf_flat": ivf_settings(args),
-                   "pq": {**PQ, "parts": min(8, args.dim)}},
+                   "pq": {**pq_settings(args), "parts": min(8, args.dim)}},
         "system": {"platform": platform.platform(), "cpus": os.cpu_count(),
                    "python": platform.python_version(), "numpy": np.__version__,
                    "hnswlib": version("hnswlib"), "hnsw_threads": 1,

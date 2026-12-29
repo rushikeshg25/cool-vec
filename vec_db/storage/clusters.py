@@ -49,19 +49,21 @@ def assign(rows, centers):
     return labels
 
 
-def train(sample, count):
-    """Farthest-first initialization and up to ten Lloyd updates."""
-    centers = [sample[0]]
+def train(sample, count, *, seed=None):
+    """Use farthest-first initialization or a reproducible k-means++ restart."""
+    rng = np.random.default_rng(seed) if seed is not None else None
+    centers = [sample[0 if rng is None else rng.integers(len(sample))]]
     nearest = np.full(len(sample), np.inf)
     for _ in range(1, min(count, len(sample))):
         nearest = np.minimum(nearest, squared(sample, centers[-1]))
-        farthest = np.argmax(nearest)
-        if not nearest[farthest]:
+        if not nearest.any():
             break
-        centers.append(sample[farthest])
+        choice = (np.argmax(nearest) if rng is None else
+                  rng.choice(len(sample), p=nearest / nearest.sum()))
+        centers.append(sample[choice])
     centers = np.array(centers)
     previous = None
-    for _ in range(10):
+    for _ in range(10 if rng is None else 20):
         labels = assign(sample, centers)
         if np.array_equal(labels, previous):
             break

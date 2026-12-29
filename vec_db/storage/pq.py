@@ -8,6 +8,33 @@ from .clusters import assign, blocks, query_point, squared, train, training_rows
 from .exact import check_k
 
 
+def _codebook(sample, levels, refine):
+    book = train(sample, levels).astype("f")
+    if not refine or len(book) == len(sample) or len(book) == 1:
+        return book
+
+    def error(centers):
+        labels = assign(sample, centers)
+        return squared(sample, centers[labels]).sum()
+
+    alternative = train(sample, levels, seed=42).astype("f")
+    return min((book, alternative), key=error)
+
+
+def _encode_block(rows, book):
+    # For wide codebooks of short vectors, accumulate one coordinate at a time.
+    # At most two 512 x 256 float64 buffers, with first-index tie breaking.
+    if len(book) < 64 or rows.shape[1] > 8:
+        return assign(rows, book)
+    distances = np.zeros((len(rows), len(book)))
+    delta = np.empty_like(distances)
+    for column, centers in zip(rows.T, book.T):
+        np.subtract(column[:, None], centers, out=delta)
+        np.square(delta, out=delta)
+        distances += delta
+    return distances.argmin(axis=1)
+
+
 class ProductIndex:
     """A detached snapshot. No reference to the database or full vectors is retained."""
 
@@ -22,7 +49,7 @@ class ProductIndex:
     @classmethod
     def restore(cls, arrays, ids, metric, stamp):
         """Check every subspace and code before permitting table lookups."""
-        parts, levels = stamp["settings"]
+        parts, levels = stamp["settings"][:2]
         dim = stamp["dim"]
         result = cls.__new__(cls)
         result._dim, result._metric = dim, metric
@@ -44,12 +71,12 @@ class ProductIndex:
         return result
 
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, store, ids, metric, parts, levels
+        self, store, ids, metric, parts, levels, refine=False
     ):
         self._metric = metric
         self._dim = store.dim
         sample = training_rows(store, ids, metric)
-        self._books = [train(chunk, levels).astype("f")
+        self._books = [_codebook(chunk, levels, refine)
                        for chunk in np.array_split(sample, parts, axis=1)]
         self._chunks = []
         self._encode(store, ids)
@@ -59,7 +86,7 @@ class ProductIndex:
             labels = np.asarray(batch, dtype=np.int64)
             codes = np.empty((len(batch), len(self._books)), dtype=np.uint8)
             for col, chunk in enumerate(np.array_split(rows, len(self._books), axis=1)):
-                codes[:, col] = assign(chunk, self._books[col])
+                codes[:, col] = _encode_block(chunk, self._books[col])
             if self._chunks and len(self._chunks[-1][0]) + len(batch) <= 4096:
                 tail, old = self._chunks.pop()
                 labels = np.concatenate((tail, labels))

@@ -107,6 +107,14 @@ the shortlist can miss neighbors. Named collections support the same call.
 For `POST /vec/query` choose `"strategy":"pq"` and optionally `"rerank":4`.
 Default training uses up to eight parts and sixteen centers per part.
 
+On embedded stores or named collections, pass `levels=256, refine=True`
+to `pq_search` to use the full range of each byte. Each subspace compares
+the standard codebook with a seeded k-means++ restart and keeps the lower
+training error. The code width stays the same. Larger codebooks cost extra
+memory and take longer to build. Measure recall on held-out queries before
+choosing settings. The benchmark's recall profile uses this configuration
+with the same eightfold shortlist as the baseline.
+
 For a compact read-only snapshot, use `index = db.pq_snapshot()` on a
 nonempty VecDB. An empty store returns `None`. After closing the store,
 `index.search(query)` works from codes and codebooks alone and returns

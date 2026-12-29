@@ -485,7 +485,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         return self.exact(query, k, ids, metric=metric)
 
     @reading
-    def pq_snapshot(self, *, parts=None, levels=16, metric=None):
+    def pq_snapshot(self, *, parts=None, levels=16, metric=None, refine=False):
         """Return a frozen code index of current live rows, or None for an empty store."""
         if parts is None:
             parts = min(self.dim, 8)
@@ -495,11 +495,16 @@ class VecDB:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             metric = GRAPH_METRICS[self.hnsw.space]
         if metric not in (DistanceMetric.EUCLIDEAN, DistanceMetric.COSINE):
             raise ValueError("PQ requires Euclidean or cosine distance")
-        return self._snapshot(ProductIndex, metric, parts, levels)
+        if not isinstance(refine, bool):
+            raise ValueError("refine must be a boolean")
+        # Preserve the original on-disk signature for existing snapshots.
+        settings = (parts, levels, True) if refine else (parts, levels)
+        return self._snapshot(ProductIndex, metric, *settings)
 
     @reading
     def pq_search(  # pylint: disable=too-many-arguments
-        self, query, k=5, eligible=None, *, metric=None, parts=None, levels=16, rerank=4
+        self, query, k=5, eligible=None, *, metric=None, parts=None, levels=16, rerank=4,
+        refine=False,
     ):
         """Use codes for candidate selection and return exact distances for the shortlist."""
         positive(rerank, 64, "rerank")
@@ -507,7 +512,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if metric is None:
             metric = GRAPH_METRICS[self.hnsw.space]
         query_point(query, self.dim, metric)
-        index = self.pq_snapshot(parts=parts, levels=levels, metric=metric)
+        index = self.pq_snapshot(parts=parts, levels=levels, metric=metric, refine=refine)
         if index is None:
             return []
         hits = index.search(query, k * rerank, eligible)
