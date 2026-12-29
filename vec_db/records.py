@@ -256,17 +256,19 @@ class Collection:
         return results
 
     @serialized
-    def search(self, vector, k=5):
+    def search(self, vector, k=5, *, metric=None):
         """Return public IDs in approximate ranking order."""
-        return self._results(self.engine.search(vector, k))
+        return self._results(self.engine.search(vector, k, metric=metric))
 
     @serialized
-    def exact(self, vector, k=5):
+    def exact(self, vector, k=5, *, metric=None):
         """Return public IDs in exact ranking order."""
-        return self._results(self.engine.exact(vector, k))
+        return self._results(self.engine.exact(vector, k, metric=metric))
 
     @serialized
-    def query(self, vector, k=5, *, where=None, max_distance=None):
+    def query(  # pylint: disable=too-many-arguments
+        self, vector, k=5, *, where=None, max_distance=None, metric=None
+    ):
         """Match a conjunction of top-level metadata equality predicates."""
         if where is not None and not isinstance(where, dict):
             raise ValueError("Expected an object filter")
@@ -279,7 +281,7 @@ class Collection:
                 if all(key in attrs and equal(attrs[key], v) for key, v in where.items()):
                     yield slot
 
-        matches = self.engine.exact(vector, k, eligible() if where else None)
+        matches = self.engine.exact(vector, k, eligible() if where else None, metric=metric)
         return self._results([m for m in matches
                               if max_distance is None or m["distance"] <= max_distance])
 

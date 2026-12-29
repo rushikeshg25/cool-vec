@@ -1,7 +1,7 @@
 """Persistent logical identity independent of physical placement."""
 import pytest
 
-from vec_db import Catalog
+from vec_db import Catalog, DistanceMetric
 
 
 def test_logical_ids(tmp_path):
@@ -112,3 +112,15 @@ def test_pages_and_batches(tmp_path):
         assert rows[1]["id"] == "0" and rows[2]["id"] == 0 and rows[3] is None
     with Catalog(tmp_path, owner="b").create("notes", dim=2) as docs:
         assert docs.get_batch([1, "0"]) == [None, None]
+
+
+def test_query_rule(tmp_path):
+    """Exact fallback preserves logical IDs and filters."""
+    with Catalog(tmp_path, owner="sample").create("food", dim=2, space="l2") as docs:
+        docs.add([5, 0], record_id="a")
+        docs.add([3, 3], record_id="b", metadata={"tag": "veg"})
+        for method in (docs.search, docs.exact, docs.query):
+            assert method([0, 0], 1, metric=DistanceMetric.MANHATTAN)[0]["id"] == "a"
+            assert method([0, 0], 1)[0]["id"] == "b"
+        assert docs.query([0, 0], 1, metric=DistanceMetric.MANHATTAN,
+                          where={"tag": "veg"})[0]["id"] == "b"

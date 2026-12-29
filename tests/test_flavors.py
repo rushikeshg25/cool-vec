@@ -118,3 +118,12 @@ def test_manhattan_menu(client):
     winner = client.post("/flavors", json=payload).json()[0]
     assert winner["name"] == "Korean fried chicken" and winner["distance"] == 5
     assert client.post("/compare", json=payload).status_code == 422
+
+
+def test_scorecard(client):
+    """The same request can have different winners and multiple ties."""
+    winners = client.post("/winners", json={"vector": [4, 4, 3, 8]}).json()
+    assert winners["manhattan"][0]["id"] == 0
+    assert winners["euclidean"][0]["id"] == 10
+    zero = client.post("/winners", json={"vector": [0]*4}).json()
+    assert "cosine" not in zero and len(zero["dot"]) == 12

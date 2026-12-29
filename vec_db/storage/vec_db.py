@@ -17,6 +17,10 @@ from .exact import top_k
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
 
+GRAPH_METRICS = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
+                 "ip": DistanceMetric.DOT_PRODUCT}
+
+
 class CapacityError(RuntimeError):
     """The current layout cannot accommodate a write."""
 
@@ -307,11 +311,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         return self.store.get_batch(ids)
 
     @serialized
-    def search(self, query_vec: List[float], k: int = 5) -> List[dict]:
+    def search(self, query_vec: List[float], k: int = 5, *, metric=None) -> List[dict]:
         """Search for the k nearest neighbors of a query vector."""
         if not isinstance(k, int) or k < 1:
             raise ValueError("k must be positive")
         space = self.hnsw.space
+        if metric is not None and metric != GRAPH_METRICS[space]:
+            return self.exact(query_vec, k, metric=metric)
         query = validate_vector(query_vec, self.dim, space == "cosine")
         ids, distances = self.hnsw.search(query, k=k)
         if space == "l2":
@@ -329,8 +335,9 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     ):
         """Rank unique eligible IDs by distance then row ID, excluding self if supplied."""
         if metric is None:
-            metric = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
-                      "ip": DistanceMetric.DOT_PRODUCT}[self.hnsw.space]
+            metric = GRAPH_METRICS[self.hnsw.space]
+        if not isinstance(metric, DistanceMetric):
+            raise ValueError("Unknown distance metric")
         ids = range(self.count) if eligible is None else eligible
         candidates = (i for i in ids if i != exclude
                       and i not in self.deleted and i not in self.uncommitted)
@@ -339,8 +346,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     @serialized
     def filtered_search(self, query, k, eligible, metric=None):
         """Try matching graph space, with an exact fallback for small or sparse sets."""
-        space = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
-                 "ip": DistanceMetric.DOT_PRODUCT}[self.hnsw.space]
+        space = GRAPH_METRICS[self.hnsw.space]
         if metric is not None and metric != space:
             return self.exact(query, k, eligible, metric=metric)
         allowed = set(eligible).difference(self.deleted, self.uncommitted)

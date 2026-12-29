@@ -101,6 +101,7 @@
           </select>
           <svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </label>
+        <button class="outline" id="scores" disabled>Compare scores</button>
         <button class="outline" id="compare" disabled><svg class="icon"><use href="#swap"/></svg>Compare searches</button>
       </div>
     </div>
@@ -123,6 +124,13 @@
   <p>The menu uses an exact scan of all 12 dishes. HNSW is a shortcut through a graph of related recipes. It can miss a close result. Compare searches to run both with the same scoring rule.</p>
   <p class="note">Try resetting, then lower Crunch from 8 to 2. Watch which dish moves into first place.</p>
   <a href="/orbit.html" class="more">Explore text embeddings in Orbit <svg class="icon external"><use href="#arrow"/></svg></a>
+</template>
+<template id="scorecard">
+  <h2>Who wins each way?</h2>
+  <p id="preferences"></p>
+  <p>Pick a row to see its full ranking. Each rule has its own scale, so compare which dish wins.</p>
+  <div id="winners" role="group" aria-label="Winning dishes"></div>
+  <button class="link" id="example-scores">Try a split decision</button>
 </template>
 <template id="searches">
   <h2>Exact scan vs. HNSW</h2>

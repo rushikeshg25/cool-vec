@@ -91,7 +91,7 @@ function busy(state) {
   $('selection').setAttribute('aria-busy', String(state));
   $('results').setAttribute('aria-busy', String(state));
   $('results').inert = state;
-  $('math').disabled = $('expand').disabled = state;
+  $('scores').disabled = $('math').disabled = $('expand').disabled = state;
   $('compare').disabled = state || metric === 'manhattan';
   $('compare').hidden = metric === 'manhattan';
 }
@@ -325,6 +325,53 @@ async function runComparison() {
   }
 }
 
+async function showWinners() {
+  experiment?.abort();
+  if (!detail.open) openTemplate('scorecard');
+  const list = $('winners');
+  const menu = ranked;
+  const controller = new AbortController();
+  experiment = controller;
+  $('preferences').textContent = 'Your vector [' + vector.join(', ') + ']';
+  list.textContent = 'Checking the menu…';
+  $('example-scores').hidden = vector.join() === '4,4,3,8';
+  $('example-scores').onclick = () => {
+    vector = [4, 4, 3, 8];
+    update();
+    showWinners();
+  };
+  try {
+    const best = await request('/winners', controller.signal);
+    if (controller.signal.aborted) return;
+    list.replaceChildren();
+    for (const [key, rule] of Object.entries(rules)) {
+      if (!best[key]) {
+        list.append(element('p', rule.name + ' needs a nonzero vector.'));
+        continue;
+      }
+      const hits = best[key];
+      const dish = menu.find(hit => hit.id === hits[0].id);
+      const button = element('button', undefined, 'winner');
+      const thumb = element('span', undefined, 'thumb');
+      const image = element('span', undefined, 'photo');
+      photo(image, dish.id);
+      thumb.append(image);
+      const caption = element('span', rule.name);
+      caption.append(element('b', dish.name + (hits.length > 1 ? ' +' + (hits.length - 1) + ' tied' : '')));
+      button.append(thumb, caption, element('strong', rule.score(hits[0].distance)));
+      button.onclick = () => {
+        metric = $('metric').value = key;
+        detail.close();
+        update();
+      };
+      list.append(button);
+    }
+  } catch {
+    if (!controller.signal.aborted) list.textContent = 'Could not load scores. Close and try again.';
+  }
+}
+
+$('scores').onclick = showWinners;
 $('guide').onclick = () => {
   openTemplate('explain');
   $('example').textContent = 'Your vector is [' + vector.join(', ') + '].\n' +

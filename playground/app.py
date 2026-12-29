@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .corpus import WORLDS
-from .flavors import Comparison, Taste, compare, rank
+from .flavors import Comparison, Taste, compare, rank, winners
 from .providers import options, provider
 from .search import Request as Search, explore
 
@@ -34,6 +34,12 @@ def same_origin(request: Request):
 def matches(payload: Taste):
     """Rank the menu from the four visible preferences."""
     return rank(payload)
+
+
+@app.post("/winners", dependencies=[Depends(same_origin)])
+def scorecard(payload: Taste):
+    """Compare the winning dishes for one query."""
+    return winners(payload)
 
 
 @app.post("/compare", dependencies=[Depends(same_origin)])

@@ -212,6 +212,15 @@ Cosine requires nonzero vectors. Lower scores are closer. Cosine uses one minus
 normalized similarity, L2 uses ordinary Euclidean distance and inner product uses
 negative dot product. The service ranks only the authenticated user’s records by exact distance using their selected metric. This scans their eligible rows. Set approximate=true in the query body or similarity URL for opt-in HNSW. It collects eligible IDs in memory and reranks candidates exactly. Small sets, incompatible metrics and incomplete candidates fall back to exact search.
 
+Choose a scoring rule per request with `"metric": "euclidean"` in the
+`/vec/query` JSON body, or `?metric=euclidean` on `/vec/similarity` and
+`/vec/distance`. Options are `cosine`, `euclidean`, `dot_product` (negative dot)
+and `manhattan`. Omitting the option preserves the current default. An
+override never changes the user preference or rebuilds a stored index.
+Embedded `search`, `exact` and collection `query` accept a `DistanceMetric`
+using the `metric` keyword. In Flavor Lab, **Compare scores** shows the
+winners side by side for the same preferences.
+
 Use `db.exact(query, metric=DistanceMetric.MANHATTAN)` for the sum of absolute
 differences (L1). It also works with `get_distance` and `filtered_search`.
 L1 is a query-time option. Use an L2 store if you need to insert zero vectors.

@@ -27,6 +27,8 @@ MENU = (
     ("French fries", [0, 1, 1, 9]),
 )
 SPACES = {"euclidean": "l2", "cosine": "cosine", "dot": "ip"}
+RULES = {"euclidean": DistanceMetric.EUCLIDEAN, "cosine": DistanceMetric.COSINE,
+         "dot": DistanceMetric.DOT_PRODUCT, "manhattan": DistanceMetric.MANHATTAN}
 TOP = 5
 
 
@@ -62,13 +64,26 @@ def rank(taste):
     with TemporaryDirectory() as directory:
         with VecDB(directory, 4, len(MENU), SPACES.get(taste.metric, "l2")) as db:
             db.add_batch([vector for _, vector in MENU])
-            metric = DistanceMetric.MANHATTAN if taste.metric == "manhattan" else None
-            hits = db.exact(taste.vector, len(MENU), metric=metric)
+            hits = db.exact(taste.vector, len(MENU), metric=RULES[taste.metric])
     positions = {}
     for position, hit in enumerate(hits, 1):
         hit["name"], hit["vector"] = MENU[hit["id"]]
         hit["rank"] = positions.setdefault(hit["distance"], position)
     return hits
+
+
+def winners(taste):
+    """Run every applicable scoring rule against the same twelve rows."""
+    with TemporaryDirectory() as directory:
+        with VecDB(directory, 4, len(MENU), "l2") as db:
+            db.add_batch([vector for _, vector in MENU])
+            result = {}
+            for name, metric in RULES.items():
+                if name == "cosine" and not any(taste.vector):
+                    continue
+                hits = db.exact(taste.vector, len(MENU), metric=metric)
+                result[name] = [hit for hit in hits if hit["distance"] == hits[0]["distance"]]
+            return result
 
 
 def _recipes(variations):
