@@ -322,18 +322,36 @@ function showMath() {
   detail.showModal();
 }
 
+function drawSizes(graph) {
+  const raw = graph.raw_bytes;
+  const compressed = graph.code_bytes + graph.book_bytes;
+  const bar = (label, size) => {
+    const row = element('div', label + ' · ' + size.toLocaleString() + ' bytes');
+    const strip = element('span');
+    strip.style.width = (100 * size / Math.max(raw, compressed)) + '%';
+    row.append(strip);
+    return row;
+  };
+  $('sizes').replaceChildren(bar('Original floats', raw), bar('Codes + codebooks', compressed));
+}
+
 async function runComparison() {
   experiment?.abort();
   const controller = new AbortController();
   experiment = controller;
   const strategy = $('strategy').value;
   const ivf = strategy === 'ivf_flat';
+  const pq = strategy === 'pq';
+  const rerank = $('rerank').checked ? 8 : 1;
+  $('compression').hidden = !pq;
+  $('sizes').replaceChildren();
   const method = $('strategy').selectedOptions[0].textContent;
   const nprobe = Number($('probe').value);
   $('method-name').textContent = method;
   $('method-note').textContent = ivf
     ? 'Checks nearby clusters, then scores their original recipes.'
     : 'Follows links between similar vectors. It can miss a match.';
+  if (pq) $('method-note').textContent = 'Uses two bytes per recipe to pick candidates, then checks their real scores.';
   $('clusters').hidden = !ivf;
   $('probe-count').textContent = nprobe + ' of 12';
   $('coverage').textContent = '';
@@ -344,9 +362,9 @@ async function runComparison() {
     ' with ' + (challenge ? 'an example vector' : 'your vector') + ' [' + query.join(', ') + '].';
   $('challenge').textContent = challenge ? 'Back to my vector' : 'Try a harder example';
   const breadth = variations && $('wider').checked ? 50 : 5;
-  $('wider-label').hidden = !variations || ivf;
+  $('wider-label').hidden = !variations || ivf || pq;
   $('sample').textContent = variations
-    ? 'Each dish has 100 numbered variations.' + (ivf ? '' : ' HNSW keeps a candidate list of size ' + breadth + '.')
+    ? 'Each dish has 100 numbered variations.' + (ivf || pq ? '' : ' HNSW keeps a candidate list of size ' + breadth + '.')
     : 'Both methods search the same 12 dishes. Try more recipes to see how the shortcut behaves.';
   for (const path of ['exact', 'graph']) {
     $(path + '-time').textContent = '…';
@@ -354,8 +372,9 @@ async function runComparison() {
   }
   $('agreement').textContent = 'Building a temporary index and running both searches…';
   try {
-    const result = await request('/compare', controller.signal, {variations, breadth, vector: query, strategy, nprobe});
+    const result = await request('/compare', controller.signal, {variations, breadth, vector: query, strategy, nprobe, rerank});
     if (controller.signal.aborted) return;
+    if (pq) drawSizes(result.graph);
     if (ivf) {
       const {probed, lists, candidates} = result.graph;
       $('coverage').textContent = 'Checked ' + candidates + ' of ' + result.count + ' recipes in ' +
@@ -381,7 +400,8 @@ async function runComparison() {
       explanation = method + ' missed a better match. ';
       if (result.tied.length) explanation += 'Tied choices count as equally good. ';
       if (ivf && nprobe < 12) explanation += 'Try checking more clusters.';
-      if (!ivf && variations && breadth === 5) explanation += 'Try widening the graph search.';
+      if (pq && rerank === 1) explanation += 'Try rechecking more recipes.';
+      if (!ivf && !pq && variations && breadth === 5) explanation += 'Try widening the graph search.';
     }
     $('agreement').textContent = result.shared + ' of 5 results in common. ' + explanation.trim();
   } catch {
@@ -446,7 +466,12 @@ $('compare').onclick = () => {
   openTemplate('searches');
   challenge = false;
   $('strategy').querySelector('[value="ivf_flat"]').disabled = metric === 'dot';
-  $('strategy').onchange = runComparison;
+  $('strategy').querySelector('[value="pq"]').disabled = metric === 'dot';
+  $('strategy').onchange = () => {
+    if ($('strategy').value !== 'hnsw') $('variations').checked = true;
+    runComparison();
+  };
+  $('rerank').onchange = runComparison;
   $('probe').onchange = runComparison;
   $('probe').oninput = () => { $('probe-count').textContent = $('probe').value + ' of 12'; };
   $('challenge').onclick = () => {

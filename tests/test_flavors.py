@@ -150,3 +150,14 @@ def test_probing(client):
     assert small["graph"]["candidates"] < large["graph"]["candidates"] == 1200
     assert large["shared"] == 5 and large["graph"]["hits"] == large["exact"]["hits"]
     assert client.post("/compare", json={**payload, "metric": "dot"}).status_code == 422
+
+
+def test_compression(client):
+    """Count actual codebook and code payloads for the large menu."""
+    payload = {"vector": [7, 4, 8, 2], "strategy": "pq", "variations": True}
+    narrow = client.post("/compare", json=payload).json()
+    wide = client.post("/compare", json={**payload, "rerank": 8}).json()
+    assert narrow["graph"]["code_bytes"] == 2400
+    assert narrow["graph"]["book_bytes"] == 16*4*4
+    assert narrow["graph"]["raw_bytes"] == 1200*4*4
+    assert wide["shared"] >= narrow["shared"]

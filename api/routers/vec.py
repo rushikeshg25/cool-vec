@@ -249,7 +249,8 @@ def get_k_similar_vectors(  # pylint: disable=too-many-arguments
 class SearchRequest(BaseModel, extra="forbid"):
     """Exactly one query source and optional owner-scoped predicates."""
     approximate: bool = False
-    strategy: Literal["exact", "hnsw", "ivf_flat"] | None = None
+    strategy: Literal["exact", "hnsw", "ivf_flat", "pq"] | None = None
+    rerank: int | None = Field(default=None, strict=True, ge=1, le=64)
     nprobe: int | None = Field(default=None, strict=True, ge=1, le=16)
     metric: DistanceMetric | None = None
     weights: list[Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]] | None = Field(
@@ -271,12 +272,17 @@ class SearchRequest(BaseModel, extra="forbid"):
             raise ValueError("Provide exactly one of text or vector")
         if self.approximate and self.strategy not in (None, "hnsw"):
             raise ValueError("Choose either strategy or the approximate shortcut")
+        if self.rerank is not None and self.strategy != "pq":
+            raise ValueError("rerank applies only to PQ")
         if self.nprobe is not None and self.strategy != "ivf_flat":
             raise ValueError("nprobe applies only to IVF-Flat")
         return self
 
     def rank(self, store, query, candidates, metric):
         """Apply the authenticated caller's eligible IDs to every strategy."""
+        if self.strategy == "pq":
+            return store.pq_search(query, self.k, candidates, metric=metric,
+                                   rerank=self.rerank or 4)
         if self.strategy == "ivf_flat":
             return store.ivf_search(query, self.k, candidates, metric=metric,
                                     nprobe=self.nprobe or 2)
@@ -295,10 +301,10 @@ def query_vectors(
     """Search eligible records without inserting the query."""
     user_id = current_user.id
     metric = req.metric or current_user.distance_algo or DistanceMetric.COSINE
-    if req.strategy == "ivf_flat" and (
+    if req.strategy in ("ivf_flat", "pq") and (
         req.weights is not None or metric not in (DistanceMetric.EUCLIDEAN, DistanceMetric.COSINE)
     ):
-        raise HTTPException(422, "IVF-Flat supports unweighted Euclidean or cosine distance")
+        raise HTTPException(422, "IVF-Flat and PQ require unweighted Euclidean or cosine distance")
     if req.weights is not None and (
         metric not in (DistanceMetric.EUCLIDEAN, DistanceMetric.WEIGHTED_EUCLIDEAN)
         or len(req.weights) != vdb.dim or not any(req.weights)

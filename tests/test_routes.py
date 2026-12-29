@@ -260,3 +260,12 @@ def test_ivf_query(records):
     for kwargs in ({"strategy": "ivf_flat", "approximate": True}, {"nprobe": 2}):
         with pytest.raises(ValueError):
             vec.SearchRequest(vector=[1, 0], **kwargs)
+
+
+def test_pq_query(records):
+    """A hidden exact match must never displace the allowed neighbor."""
+    args = (records.user, records.db, records.store)
+    req = vec.SearchRequest(strategy="pq", vector=[1, 0], ids=[1, 2], rerank=1, k=1)
+    assert vec.query_vectors(req, *args) == [{"id": 2, "distance": 1, "text": "2"}]
+    with pytest.raises(ValueError):
+        vec.SearchRequest(strategy="exact", vector=[1, 0], rerank=2)
