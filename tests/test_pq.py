@@ -86,3 +86,34 @@ def test_byte_codes(tmp_path):
         encoded = snapshot.arrays()
         assert encoded["codes"].max() == 255
         np.testing.assert_array_equal(encoded["book0"][encoded["codes"][:, 0]], rows)
+
+
+@pytest.mark.parametrize("space", ["cosine", "l2"])
+def test_partial_selection(tmp_path, space, monkeypatch):
+    """Scan several tied blocks, sort winners once and preserve every reference label."""
+    rng = np.random.default_rng(28)
+    rows = rng.standard_normal((4352, 6), dtype="f")
+    query = rows[111]
+    with VecDB(tmp_path, 6, len(rows), space, checkpoint_every=5000) as db:
+        db.hnsw.index.set_num_threads(1)
+        for group in np.split(rows, 34):
+            db.add_batch(group)
+        db.quarantine({0, 2, 4})
+        db.pq_snapshot(parts=2, levels=2)
+        db.quarantine(set())
+        # Newly visible low labels are appended after the original chunks.
+        snapshot = db.pq_snapshot(parts=2, levels=2)
+        full = snapshot.search(query, len(rows))
+        eligible = set(range(0, len(rows), 2))
+        expected = [r for r in full if r["id"] in eligible][:15]
+        calls = []
+        order = np.lexsort
+
+        def track(keys):
+            calls.append(len(keys[0]))
+            return order(keys)
+
+        monkeypatch.setattr(np, "lexsort", track)
+        assert snapshot.search(query, 15, eligible) == expected
+        assert snapshot.search(query, 15) == full[:15]
+        assert calls and max(calls) <= 15

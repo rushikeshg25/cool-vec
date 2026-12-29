@@ -6,6 +6,7 @@ import numpy as np
 from ..types import DistanceMetric
 from .clusters import assign, blocks, query_point, squared, train, training_rows
 from .exact import check_k
+from .ranking import ranked
 
 
 def _codebook(sample, levels, refine):
@@ -135,10 +136,15 @@ class ProductIndex:
     def _scores(self, codes, tables):
         sums = np.zeros(len(codes))
         norms = np.zeros(len(codes))
+        scratch = np.empty_like(sums)
         for column, (distances, lengths) in zip(codes.T, tables):
-            sums += distances[column]
+            # Encoding and restore validate every byte. Non-raising take writes
+            # directly into the reusable buffer instead of buffering each lookup.
+            distances.take(column, out=scratch, mode="clip")
+            sums += scratch
             if lengths is not None:
-                norms += lengths[column]
+                lengths.take(column, out=scratch, mode="clip")
+                norms += scratch
         if self._metric == DistanceMetric.COSINE:
             # A reconstructed zero carries no directional information.
             cos = np.divide(sums, np.sqrt(norms), where=norms > 0, out=np.zeros_like(sums))
@@ -150,13 +156,14 @@ class ProductIndex:
         check_k(k)
         tables = self._tables(query_point(query, self._dim, self._metric))
         allowed = set(eligible) if eligible is not None else None
-        best = []
-        for ids, codes in self._chunks:
-            if allowed is not None:
-                mask = np.fromiter((i in allowed for i in ids), dtype=bool, count=len(ids))
-                ids, codes = ids[mask], codes[mask]
-            scores = self._scores(codes, tables)
-            order = np.lexsort((ids, scores))[:k]
-            best.extend((float(scores[i]), int(ids[i])) for i in order)
-            best = sorted(best)[:k]
-        return [{"id": idx, "distance": score} for score, idx in best]
+
+        def blocks_with_scores():
+            for ids, codes in self._chunks:
+                if allowed is not None:
+                    mask = np.fromiter((i in allowed for i in ids), dtype=bool, count=len(ids))
+                    if not mask.any():
+                        continue
+                    ids, codes = ids[mask], codes[mask]
+                yield ids, self._scores(codes, tables)
+
+        return ranked(blocks_with_scores(), k)
