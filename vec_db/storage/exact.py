@@ -8,6 +8,12 @@ from ..types import DistanceMetric
 from .vec_store import validate_vector
 
 
+def check_k(k):
+    """Validate the result count before scanning rows or calling a native index."""
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("k must be a positive integer")
+
+
 def scores(rows, query, metric, scale=None):
     """Compute one block in double precision."""
     if scale is not None:
@@ -27,8 +33,9 @@ def top_k(  # pylint: disable=too-many-arguments
     store, query, k, candidates, *, metric, block_size, weights=None
 ):
     """Scan unique eligible IDs, retaining at most one block plus k scores."""
-    if not isinstance(k, int) or k < 1 or block_size < 1:
-        raise ValueError("k and block_size must be positive")
+    check_k(k)
+    if block_size < 1:
+        raise ValueError("block_size must be positive")
     query = validate_vector(query, store.dim, metric == DistanceMetric.COSINE)
     query = query.astype(np.float64)
     scale = weight_scale(metric, weights, store.dim)

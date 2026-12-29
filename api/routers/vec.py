@@ -257,7 +257,7 @@ class SearchRequest(BaseModel, extra="forbid"):
         default=None, min_length=1, max_length=65536)
     vector: list[float] | None = Field(default=None, min_length=1, max_length=65536)
     text: str | None = Field(default=None, min_length=1, max_length=32768, pattern=r"\S")
-    k: int = Field(default=5, ge=1, le=100)
+    k: int = Field(default=5, ge=1, le=100, strict=True)
     ids: list[int] | None = Field(default=None, max_length=1000)
     text_prefix: str | None = Field(default=None, max_length=1024)
     max_distance: float | None = Field(default=None, allow_inf_nan=False)

@@ -1,7 +1,6 @@
 """High-level Vector database orchestrator."""
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 from time import monotonic, time
@@ -13,7 +12,7 @@ from ..types import DistanceMetric
 from .segments import Segments
 from .wal import Journal
 from .files import publish, write_json
-from .exact import top_k
+from .exact import check_k, top_k
 from .clusters import positive, query_point
 from .ivf import InvertedFile
 from .pq import ProductIndex
@@ -319,21 +318,14 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self, query_vec: List[float], k: int = 5, *, metric=None, weights=None
     ) -> List[dict]:
         """Search for the k nearest neighbors of a query vector."""
-        if not isinstance(k, int) or k < 1:
-            raise ValueError("k must be positive")
+        check_k(k)
         space = self.hnsw.space
         if weights is not None or metric not in (None, GRAPH_METRICS[space]):
             return self.exact(query_vec, k, metric=metric, weights=weights)
         query = validate_vector(query_vec, self.dim, space == "cosine")
-        ids, distances = self.hnsw.search(query, k=k)
-        if space == "l2":
-            distances = map(math.sqrt, distances)
-        elif space == "ip":
-            distances = distances - 1
-        return [
-            {"id": int(i), "distance": float(d)}
-            for i, d in zip(ids, distances)
-        ]
+        ids, _ = self.hnsw.search(query, k=k)
+        # Native float32 distances can round distinct scores to the same value.
+        return self.exact(query, k, map(int, ids))
 
     @serialized
     def exact(  # pylint: disable=too-many-arguments
@@ -355,6 +347,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self, query, k, eligible, metric=None, *, weights=None
     ):
         """Try matching graph space, with an exact fallback for small or sparse sets."""
+        check_k(k)
         space = GRAPH_METRICS[self.hnsw.space]
         if weights is not None or metric not in (None, space):
             return self.exact(query, k, eligible, metric=metric, weights=weights)
@@ -390,8 +383,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         """Probe centroid lists, then score eligible original rows exactly."""
         positive(nlist, 256, "nlist")
         positive(nprobe, nlist, "nprobe")
-        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
-            raise ValueError("Expected positive k")
+        check_k(k)
         if metric is None:
             metric = GRAPH_METRICS[self.hnsw.space]
         point = query_point(query, self.dim, metric)
@@ -422,8 +414,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     ):
         """Use codes for candidate selection and return exact distances for the shortlist."""
         positive(rerank, 64, "rerank")
-        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
-            raise ValueError("Expected positive k")
+        check_k(k)
         if metric is None:
             metric = GRAPH_METRICS[self.hnsw.space]
         query_point(query, self.dim, metric)
