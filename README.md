@@ -109,7 +109,9 @@ uv run --frozen python benchmark.py
 
 The test suite uses temporary stores. PostgreSQL integration tests run when
 `COOL_VEC_TEST_POSTGRES` points to a dedicated test database. The benchmark
-reports recall, latency and storage costs for a seeded workload.
+reports recall, latency and storage costs for a seeded workload. For a larger
+comparison of exact search, HNSW, IVF-Flat and PQ, run the
+[million-vector benchmark](docs/benchmarks.md#million-vector-comparison).
 
 [Architecture](docs/project-guide/README.md) · [Operations](docs/operations.md) · [Backup and restore](docs/operations.md#offline-backup-and-restore) · [Roadmap](docs/roadmap.md)
 
