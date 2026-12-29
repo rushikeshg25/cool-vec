@@ -46,11 +46,25 @@ def test_graph_score_precision(tmp_path, space, row):
         assert db.search(query, 2) == db.exact(query, 2)
 
 
-def test_graph_shortlist(engine, monkeypatch):
+@pytest.mark.parametrize("distances", [[0.0, 0.0], np.ones(2, dtype="f")])
+def test_graph_shortlist(engine, monkeypatch, distances):
     """Rescore graph hits only, preserving approximate candidate selection."""
     engine.add_batch([[1, 0], [1, 1], [0, 1]])
-    monkeypatch.setattr(engine.hnsw, "search", lambda vec, k: ([2, 1], [0.0, 0.0]))
+    monkeypatch.setattr(engine.hnsw, "search", lambda vec, k: ([2, 1], distances))
     assert engine.search([1, 0], 2) == engine.exact([1, 0], 2, eligible=[1, 2])
+
+
+@pytest.mark.parametrize("space", ["cosine", "l2"])
+def test_graph_fast_path(tmp_path, monkeypatch, space):
+    """Ordinary separated graph scores need no second trip to the vector file."""
+    with VecDB(tmp_path, 2, 8, space) as db:
+        db.add_batch([[0, 1], [1, 1]])
+        expected = db.exact([1, 0], 2)
+        monkeypatch.setattr(db.store, "get_batch", lambda ids: pytest.fail("extra row read"))
+        hits = db.search([1, 0], 2)
+        assert [h["id"] for h in hits] == [1, 0]
+        assert [h["distance"] for h in hits] == pytest.approx(
+            [h["distance"] for h in expected], abs=1e-6)
 
 
 def test_boolean_k(engine):

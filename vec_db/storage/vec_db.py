@@ -1,6 +1,7 @@
 """High-level Vector database orchestrator."""
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from time import monotonic, time
@@ -21,6 +22,7 @@ from .vec_store import VecStore, serialized, validate_vector
 
 GRAPH_METRICS = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
                  "ip": DistanceMetric.DOT_PRODUCT}
+FLOAT32_EPS = float(np.spacing(np.float32(1)))
 
 
 class CapacityError(RuntimeError):
@@ -323,9 +325,24 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if weights is not None or metric not in (None, GRAPH_METRICS[space]):
             return self.exact(query_vec, k, metric=metric, weights=weights)
         query = validate_vector(query_vec, self.dim, space == "cosine")
-        ids, _ = self.hnsw.search(query, k=k)
-        # Native float32 distances can round distinct scores to the same value.
-        return self.exact(query, k, map(int, ids))
+        ids, distances = self.hnsw.search(query, k=k)
+        values = np.asarray(distances).tolist()
+        if not values:
+            return []
+        # Float32 can collapse distinct scores. The native inner product is
+        # stored as 1 - dot, so converting back can erase small dot products.
+        if space == "ip" or len(set(values)) < len(values):
+            return self.exact(query, k, map(int, ids))
+        if space == "l2":
+            if values[0] < np.finfo(np.float32).tiny:
+                return self.exact(query, k, map(int, ids))
+            values = map(math.sqrt, values)
+        else:
+            # Allow for rounding accumulated during normalization and summation.
+            margin = self.dim * FLOAT32_EPS
+            if values[0] <= margin or values[-1] >= 2 - margin:
+                return self.exact(query, k, map(int, ids))
+        return [{"id": int(i), "distance": d} for i, d in zip(ids, values)]
 
     @serialized
     def exact(  # pylint: disable=too-many-arguments
