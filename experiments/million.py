@@ -1,0 +1,115 @@
+"""Compare four cosine search strategies on a seeded, streamed Linux workload."""
+import argparse
+from functools import partial
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import platform
+import resource
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+import numpy as np
+
+from vec_db import VecDB
+
+HNSW = {"m": 8, "ef_construction": 40, "ef": 80}
+IVF = {"nlist": 64, "nprobe": 4}
+PQ = {"levels": 16, "rerank": 8}
+BATCH = 128
+
+
+def ingest(db, rng, rows):
+    """Time streaming ingest and graph construction, then the final checkpoint."""
+    db.hnsw.index.set_num_threads(1)
+    start = perf_counter()
+    for offset in range(0, rows, BATCH):
+        size = min(rows - offset, BATCH)
+        db.add_batch(rng.standard_normal((size, db.dim), dtype=np.float32))
+    elapsed = perf_counter() - start
+    start = perf_counter()
+    db.checkpoint()
+    return {"ingest_seconds": elapsed, "rows_per_second": rows / elapsed,
+            "checkpoint_seconds": perf_counter() - start}
+
+
+def measure(search, queries, args, truth):
+    """Keep cold calls, warmups and recall calculations outside timed samples."""
+    start = perf_counter()
+    search(queries[0], args.k)
+    cold = perf_counter() - start
+    for query in queries[1:1 + args.warmup]:
+        search(query, args.k)
+    times, labels = [], []
+    for query in queries[1 + args.warmup:]:
+        start = perf_counter()
+        hits = search(query, args.k)
+        times.append(perf_counter() - start)
+        labels.append({row["id"] for row in hits})
+    if truth is None:
+        if any(len(ids) != args.k for ids in labels):
+            raise RuntimeError("Incomplete exact baseline")
+        truth = labels
+    recall = [len(found & expected) / args.k for found, expected in zip(labels, truth)]
+    return {"first_query_seconds": cold, "qps": len(times) / sum(times),
+            "recall_at_k": float(np.mean(recall)),
+            "underfilled": sum(len(ids) < args.k for ids in labels),
+            "latency_ms": dict(zip(("p50", "p95", "p99"),
+                                   np.percentile(times, [50, 95, 99]) * 1000))}, truth
+
+
+def run(args):
+    """Build in a new temporary directory and reopen the checkpoint for all searches."""
+    data_seed, query_seed = np.random.SeedSequence(args.seed).spawn(2)
+    queries = np.random.default_rng(query_seed).standard_normal(
+        (1 + args.queries + args.warmup, args.dim), dtype=np.float32)
+    options = {"dim": args.dim, "capacity": args.rows, "index_settings": HNSW,
+               "checkpoint_every": args.rows + 1, "space": "cosine"}
+    with TemporaryDirectory(prefix="slate-bench-") as directory:
+        with VecDB(directory, **options) as db:
+            results = ingest(db, np.random.default_rng(data_seed), args.rows)
+        start = perf_counter()
+        with VecDB(directory, **options) as db:
+            results["restart_seconds"] = perf_counter() - start
+            if db.count != args.rows:
+                raise RuntimeError("Unexpected row count after restart")
+            db.hnsw.index.set_num_threads(1)
+            methods = {"exact": db.exact, "hnsw": db.search,
+                       "ivf_flat": partial(db.ivf_search, **IVF),
+                       "pq": partial(db.pq_search, **PQ)}
+            truth = None
+            results["search"] = {}
+            for name, search in methods.items():
+                results["search"][name], truth = measure(search, queries, args, truth)
+            results["index_cache"] = db.stats()["index_cache"]
+            results["allocated_bytes"] = sum(p.stat().st_blocks * 512
+                                             for p in Path(directory).iterdir() if p.is_file())
+    results["peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return results
+
+
+def main():
+    """Emit one JSON report. Use --rows for a smaller smoke run."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    defaults = {"rows": 1_000_000, "dim": 32, "queries": 10, "warmup": 1, "k": 10, "seed": 42}
+    for name, default in defaults.items():
+        parser.add_argument("--" + name, type=int, default=default)
+    args = parser.parse_args()
+    if (min(args.rows, args.dim, args.queries, args.k) < 1 or args.k > args.rows
+            or min(args.seed, args.warmup) < 0):
+        parser.error("expected positive sizes, k <= rows and nonnegative warmup and seed")
+    print(json.dumps({
+        "config": {**vars(args), "batch": BATCH, "metric": "cosine", "hnsw": HNSW,
+                   "ivf_flat": IVF, "pq": {**PQ, "parts": min(8, args.dim)}},
+        "system": {"platform": platform.platform(), "cpus": os.cpu_count(),
+                   "python": platform.python_version(), "numpy": np.__version__,
+                   "hnswlib": version("hnswlib"), "hnsw_threads": 1,
+                   "openblas_threads": os.getenv("OPENBLAS_NUM_THREADS"),
+                   "omp_threads": os.getenv("OMP_NUM_THREADS")},
+        "results": run(args),
+    }, allow_nan=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

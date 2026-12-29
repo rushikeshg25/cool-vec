@@ -19,6 +19,35 @@ and serialized graph snapshots by raw vector bytes. It excludes headers,
 manifests, checksums outside the log and filesystem overhead. Physical device
 writes require separate measurement.
 
+## Million-vector comparison
+
+Run the suite in a fresh Linux process. Start with a smaller dataset to check
+available memory and disk space. Set `TMPDIR` to choose a scratch filesystem.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run --frozen python -m experiments.million --rows 10000 --queries 5 > comparison.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run --frozen python -m experiments.million > million.json
+```
+
+The default run generates one million 32-dimensional float32 vectors in
+batches of 128. A separate random stream generates held-out queries. Both
+streams use seed 42. Change `--rows`, `--dim`, `--seed`, `--queries`,
+`--warmup` and `--k` to compare workloads. The database lives in a new
+temporary directory and is removed when the run exits normally.
+
+- Ingestion includes random generation, durable writes and single-threaded
+  HNSW construction. The final checkpoint and clean restart are timed separately.
+- The first call per method includes any index training and publication.
+  One further warmup is discarded by default. Each method then receives the
+  same ten measured queries. The OS file cache can remain warm across methods.
+- Recall@10 measures the fraction of exact neighbors recovered. PQ uses exact
+  reranking. Underfilled counts queries with fewer than ten unique results.
+  Both measures follow `--k`. Latency and throughput exclude recall computation.
+- Disk allocation includes snapshots. Peak RSS covers the entire process.
+  Repeat on the same machine with more queries before drawing conclusions
+  about tail latency. Random Gaussian vectors can differ substantially from
+  application embeddings.
+
 ## Experimental Python HNSW
 
 Run `OPENBLAS_NUM_THREADS=1 python -m experiments.compare_graph python` and
