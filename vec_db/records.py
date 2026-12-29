@@ -7,7 +7,10 @@ import sqlite3
 from . import attributes
 from .storage import VecDB
 from .storage.files import write_json
-from .storage.vec_store import serialized
+from .storage.vec_store import reading, serialized
+
+# Only serialized SQLite builds allow simultaneous use of a single connection.
+registry_read = reading if sqlite3.threadsafety == 3 else serialized
 
 
 def key_for(value):
@@ -57,7 +60,7 @@ class Collection:  # pylint: disable=too-many-public-methods
             registry = directory / "records.db"
             if marker.exists() and not registry.is_file():
                 raise ValueError("Missing collection registry")
-            self.sql = sqlite3.connect(registry, check_same_thread=False)
+            self.sql = sqlite3.connect(registry, check_same_thread=False, cached_statements=0)
             self._initialize(marker.exists())
             self._indexed = attributes.indexes(self.sql)
             if not marker.exists():
@@ -124,7 +127,7 @@ class Collection:  # pylint: disable=too-many-public-methods
         attributes.configure(self.sql, field, False)
         self._indexed.discard(field)
 
-    @serialized
+    @registry_read
     def metadata_indexes(self):
         """List indexed field names in stable order."""
         return sorted(self._indexed)
@@ -210,12 +213,12 @@ class Collection:  # pylint: disable=too-many-public-methods
             self._assign(key, None)
         self.engine.delete(slot)
 
-    @serialized
+    @registry_read
     def get(self, key):
         """Look up a vector by its collection-scoped ID."""
         return self.engine.get(self._row(key)[0])
 
-    @serialized
+    @registry_read
     def metadata(self, key):
         """Return an independent copy of the record attributes."""
         return json.loads(self._row(key)[1])
@@ -239,7 +242,7 @@ class Collection:  # pylint: disable=too-many-public-methods
             results.append(item)
         return results
 
-    @serialized
+    @registry_read
     def get_batch(self, ids, *, fields=("metadata",)):
         """Return ordered records, including duplicates and None for missing keys."""
         if not 1 <= len(ids) <= 128:
@@ -252,7 +255,7 @@ class Collection:  # pylint: disable=too-many-public-methods
         found = {row[0]: row for row in rows}
         return self._project([found.get(key) for key in keys], fields)
 
-    @serialized
+    @registry_read
     def list_records(self, *, limit=50, after=None, fields=("metadata",)):
         """Continue strictly after a typed public ID in canonical key order."""
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 128:
@@ -274,7 +277,7 @@ class Collection:  # pylint: disable=too-many-public-methods
             results.extend({**m, "id": json.loads(keys[m["id"]])} for m in block)
         return results
 
-    @serialized
+    @registry_read
     def search(self, vector, k=5, *, metric=None, weights=None):
         """Return public IDs in approximate ranking order."""
         return self._results(self.engine.search(vector, k, metric=metric, weights=weights))
@@ -288,24 +291,24 @@ class Collection:  # pylint: disable=too-many-public-methods
             for slot, in rows:
                 yield slot
 
-    @serialized
+    @registry_read
     def pq_search(self, vector, k=5, *, eligible=None, **options):
         """Rerank quantized candidates and return public IDs."""
         slots = None if eligible is None else self._slots(eligible)
         return self._results(self.engine.pq_search(vector, k, slots, **options))
 
-    @serialized
+    @registry_read
     def ivf_search(self, vector, k=5, *, eligible=None, **options):
         """Search the collection's inverted lists and return logical IDs."""
         slots = None if eligible is None else self._slots(eligible)
         return self._results(self.engine.ivf_search(vector, k, slots, **options))
 
-    @serialized
+    @registry_read
     def exact(self, vector, k=5, *, metric=None, weights=None):
         """Return public IDs in exact ranking order."""
         return self._results(self.engine.exact(vector, k, metric=metric, weights=weights))
 
-    @serialized
+    @registry_read
     def query(  # pylint: disable=too-many-arguments
         self, vector, k=5, *, where=None, max_distance=None, metric=None, weights=None
     ):

@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+from threading import Lock
 from time import monotonic, time
 from typing import List
 
@@ -19,7 +20,7 @@ from .ivf import InvertedFile
 from .pq import ProductIndex
 from .secondary import Entry, flush, load_or_build
 from .hnsw_index import HNSWIndex
-from .vec_store import VecStore, serialized, validate_vector
+from .vec_store import VecStore, reading, serialized, validate_vector
 
 GRAPH_METRICS = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
                  "ip": DistanceMetric.DOT_PRODUCT}
@@ -73,6 +74,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
 
         self.uncommitted = set()
         self._secondary = {}
+        self._index_lock = Lock()
         self.hnsw = None
         self.last_rebuild_ms = None
         self._allocation = (None, 0, 0)
@@ -209,13 +211,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.get(idx)
         return self._append(vec, int(idx))
 
-    @serialized
+    @reading
     def check_capacity(self, size):
         """Reject an impossible write without provisioning or reserving slots."""
         if self.count + size > self.store.capacity and not isinstance(self.store, Segments):
             raise CapacityError("Insufficient vector capacity")
 
-    @serialized
+    @reading
     def capacity_info(self):
         """Separate addressable slots from currently searchable records."""
         return {"capacity": self.store.capacity, "remaining": self.store.capacity - self.count,
@@ -301,14 +303,14 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self._retire(idx)
         self._maybe_checkpoint()
 
-    @serialized
+    @reading
     def get(self, idx: int) -> np.ndarray:
         """Retrieve a vector by its index."""
         if idx in self.deleted or idx in self.uncommitted:
             raise IndexError("Vector deleted")
         return self.store.get(idx)
 
-    @serialized
+    @reading
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve a batch of vectors by their indices."""
         ids = list(ids)
@@ -316,7 +318,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             raise IndexError("Vector deleted")
         return self.store.get_batch(ids)
 
-    @serialized
+    @reading
     def search(
         self, query_vec: List[float], k: int = 5, *, metric=None, weights=None
     ) -> List[dict]:
@@ -345,7 +347,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
                 return self.exact(query, k, map(int, ids))
         return [{"id": int(i), "distance": d} for i, d in zip(ids, values)]
 
-    @serialized
+    @reading
     def exact(  # pylint: disable=too-many-arguments
         self, query, k=5, eligible=None, *, exclude=None, metric=None, block_size=512, weights=None
     ):
@@ -360,7 +362,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         return top_k(self.store, query, k, candidates, metric=metric, block_size=block_size,
                      weights=weights)
 
-    @serialized
+    @reading
     def filtered_search(  # pylint: disable=too-many-arguments
         self, query, k, eligible, metric=None, *, weights=None
     ):
@@ -384,6 +386,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         return self.exact(query, k, allowed, metric=metric)
 
     def _snapshot(self, factory, metric, *settings, retrain=False):
+        # Readers may need to publish one new immutable snapshot. Search itself
+        # runs outside this lock and retains its own reference during eviction.
+        with self._index_lock:
+            return self._refresh(factory, metric, *settings, retrain=retrain)
+
+    def _refresh(self, factory, metric, *settings, retrain):
         """Refresh only added and removed rows of a compatible trained index."""
         key = (factory, metric)
         previous = self._secondary.get(key)
@@ -411,7 +419,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             self._snapshot(factory, metric, *entry.settings, retrain=True)
         flush(self, self._secondary)
 
-    @serialized
+    @reading
     def ivf_search(  # pylint: disable=too-many-arguments
         self, query, k=5, eligible=None, *, nlist=16, nprobe=2, metric=None, profile=None
     ):
@@ -430,7 +438,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         ids = index.candidates(point, k, nprobe, eligible, profile)
         return self.exact(query, k, ids, metric=metric)
 
-    @serialized
+    @reading
     def pq_snapshot(self, *, parts=None, levels=16, metric=None):
         """Return a frozen code index of current live rows, or None for an empty store."""
         if parts is None:
@@ -443,7 +451,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             raise ValueError("PQ requires Euclidean or cosine distance")
         return self._snapshot(ProductIndex, metric, parts, levels)
 
-    @serialized
+    @reading
     def pq_search(  # pylint: disable=too-many-arguments
         self, query, k=5, eligible=None, *, metric=None, parts=None, levels=16, rerank=4
     ):

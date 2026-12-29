@@ -92,7 +92,7 @@ metadata. The HNSW graph uses `hnswlib`. The IVF-Flat and product quantization
 implementations use NumPy.
 
 - **Concurrency** — Run one writer process per data directory on a local
-  filesystem. Operations on the same handle share a lock.
+  filesystem. Reads can overlap on one handle. Writes and checkpoints are exclusive.
 - **Index lifetime** — HNSW, IVF-Flat and PQ support persistent snapshots.
   IVF-Flat and PQ load on demand and refresh after writes. Live PQ searches keep
   the original vectors for rescoring.

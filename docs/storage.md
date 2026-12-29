@@ -65,7 +65,13 @@ An append flushes the row before synchronizing its count. A failed synchronizati
 requires reopening the store before retrying. Back up existing files before
 upgrading and inspect any disagreement between the index and the stored row count.
 
-Use one Linux worker per storage path on a local filesystem with advisory locking. Open the database after forking. A second writer fails fast. Requests share a reentrant lock covering row access, graph operations and close.
+Use one Linux worker per storage path on a local filesystem with advisory locking. Open the database after forking. A second writer fails fast. Searches and fetches on the same handle can overlap. A read holds its view
+through ranking and ID translation. A waiting writer blocks new readers while
+active readers finish. Changes, checkpoints and close are exclusive. A candidate
+iterator must not mutate its database during a search. Named collections
+serialize reads if the local SQLite build cannot share a connection across
+threads. One reader at a time can build or refresh a derived index. Searches
+can share the resulting immutable snapshot.
 
 ## Write-ahead recovery
 
