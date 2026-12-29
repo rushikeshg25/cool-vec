@@ -2,7 +2,6 @@
 import fcntl
 import hashlib
 from functools import wraps
-import threading
 import mmap
 import os
 import struct
@@ -11,6 +10,8 @@ from pathlib import Path
 from typing import List
 
 import numpy as np
+
+from .locks import ReadWriteLock
 
 MAGIC = b'COOLVEC\x00'  # Fixed 8 bytes
 VERSION = 2
@@ -33,6 +34,19 @@ def validate_vector(vec, dim, cosine=False, *, snapshot=False):
     if squared > float.fromhex("0x1.fffffep+125") or (cosine and squared == 0):
         raise ValueError("Unsupported vector magnitude")
     return arr
+
+
+def reading(method):
+    """Pin a consistent view until the complete result has been copied out."""
+    @wraps(method)
+    def guarded(self, *args, **kwargs):
+        if self.owner != os.getpid():
+            raise RuntimeError("Reopen the database in the owning process")
+        with self.lock.read():
+            if self.closed:
+                raise RuntimeError("Database is closed")
+            return method(self, *args, **kwargs)
+    return guarded
 
 
 def serialized(method):
@@ -70,7 +84,7 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         self._arr = None
         self.closed = False
         self.created = False
-        self.lock = threading.RLock()
+        self.lock = ReadWriteLock()
         self.owner = os.getpid()
         if dim <= 0 or not 0 < capacity <= 0xffffffff:
             raise ValueError("Invalid dimensions or capacity")
@@ -137,7 +151,7 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
     def _crc_offset(self, idx):
         return HEADER_SIZE + self.capacity * self.bytes_per_vec + idx * 4
 
-    @serialized
+    @reading
     def prefix(self, count):
         """Bind a stable prefix of verified row checksums to this layout."""
         if not 0 <= count <= self.n_vecs:
@@ -146,7 +160,7 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         digest.update(self._mm[self._crc_offset(0):self._crc_offset(count)])
         return digest.digest()
 
-    @serialized
+    @reading
     def fingerprint(self):
         """Identify the published header and verified row checksums."""
         digest = hashlib.sha256(self._mm[:HEADER_SIZE])
@@ -223,13 +237,13 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
         os.fsync(self._fd.fileno())
         self.n_vecs = end
 
-    @serialized
+    @reading
     def get(self, i: int) -> np.ndarray:
         """Retrieve a vector by its index."""
         check_index(i, self.n_vecs)
         return self._arr[i].copy()
 
-    @serialized
+    @reading
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve multiple vectors by their indices."""
         if not isinstance(ids, list):
