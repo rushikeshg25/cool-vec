@@ -466,6 +466,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if hasattr(self, "store"):
             with self.lock:
                 self.closed = True
+                self.hnsw = None
                 self._secondary.clear()
                 self.store.close()
 
