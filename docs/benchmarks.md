@@ -48,6 +48,63 @@ temporary directory and is removed when the run exits normally.
   about tail latency. Random Gaussian vectors can differ substantially from
   application embeddings.
 
+### Compare recall profiles
+
+Use `--profile baseline` (the default) for the original experiment and
+`--profile recall` to spend more work on search and PQ training.
+Both use M=8, construction breadth 40, 64 IVF lists, at most eight PQ parts
+and eightfold PQ reranking. The recall profile increases HNSW search breadth
+from 80 to 3,200, replaces four fixed probes with automatic IVF probing and
+trains refined PQ codebooks with up to 256 entries instead of 16. It never
+trains on the test queries. See [search settings](search.md) for tradeoffs.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+uv run --frozen python -m experiments.million --profile baseline > baseline.json
+uv run --frozen python -m experiments.million --profile recall > recall.json
+```
+
+Compare `vector_fingerprint` and `query_sha256` in the results, then check
+that the row count, query count, warmup and k agree. The vector fingerprint
+covers the store header and row checksums. The query digest covers all
+float32 query bytes, including the first call and warmup.
+
+### Real embeddings
+
+Pass `--dataset DIRECTORY` containing two separate NumPy files. Use a matrix
+of database vectors in `train.npy` and a held-out query matrix in `test.npy`.
+Both must be rank-two floating-point arrays with the same number of columns.
+Use nonzero vectors for cosine. The benchmark infers the dimension, reads
+the first `--rows` vectors in batches and takes the first
+`1 + warmup + queries` test rows in file order. The seed controls synthetic
+data only. A fresh exact scan of the selected rows provides the reference.
+
+For example, prepare the public [ANN-Benchmarks GloVe-25 dataset](https://github.com/erikbern/ann-benchmarks#glove-25-angular)
+in a new directory. Only conversion needs h5py. Keep the data and local
+reports outside the checkout.
+
+```sh
+export DATA="$(mktemp -d)"
+curl -fL https://ann-benchmarks.com/glove-25-angular.hdf5 -o "$DATA/glove.hdf5"
+uv run --no-project --with h5py --with numpy python - <<'CONVERT'
+import os
+from pathlib import Path
+import h5py
+import numpy as np
+
+root = Path(os.environ["DATA"])
+with h5py.File(root / "glove.hdf5", "r") as source:
+    for split in ("train", "test"):
+        np.save(root / split, source[split][:], allow_pickle=False)
+CONVERT
+
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for profile in baseline recall; do
+  uv run --frozen python -m experiments.million --dataset "$DATA" --queries 50 \
+    --profile "$profile" > "$DATA/$profile.json"
+done
+```
+
 ## Experimental Python HNSW
 
 Run `OPENBLAS_NUM_THREADS=1 python -m experiments.compare_graph python` and

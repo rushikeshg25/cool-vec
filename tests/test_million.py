@@ -3,6 +3,7 @@ import json
 import sys
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from experiments import million
@@ -50,3 +51,42 @@ def test_invalid_size(monkeypatch):
     with pytest.raises(SystemExit) as error:
         million.main()
     assert error.value.code == 2
+
+
+def test_local_embeddings(tmp_path, monkeypatch, capsys):
+    """Compare profiles on the same held-out arrays, including a partial last batch."""
+    rng = np.random.default_rng(5)
+    np.save(tmp_path / "train", rng.normal(size=(140, 5)))
+    np.save(tmp_path / "test", rng.normal(size=(6, 5)))
+
+    def report(profile):
+        monkeypatch.setattr(sys, "argv", ["million", "--rows", "129", "--queries", "4",
+                                         "--dataset", str(tmp_path), "--profile", profile])
+        million.main()
+        return json.loads(capsys.readouterr().out)
+
+    base, tuned = report("baseline"), report("recall")
+    for field in ("query_sha256", "vector_fingerprint"):
+        assert base["results"][field] == tuned["results"][field]
+    assert base["config"]["dim"] == tuned["config"]["dim"] == 5
+    assert base["config"]["dataset"] == "npy"
+    assert base["config"]["hnsw"]["ef"] == 80
+    assert tuned["config"]["hnsw"]["ef"] == 3200
+    assert tuned["config"]["ivf_flat"]["nprobe"] == "auto"
+    assert tuned["config"]["pq"]["refine"]
+    assert tuned["results"]["search"]["exact"]["recall_at_k"] == 1
+
+
+def test_invalid_embeddings(tmp_path):
+    """Reject mismatched arrays and overlapping files before building a graph."""
+    args = SimpleNamespace(dataset=tmp_path, rows=4, queries=1, warmup=1, dim=None)
+    train, test = tmp_path / "train.npy", tmp_path / "test.npy"
+    np.save(train, np.ones((4, 3)))
+    for bad in (np.ones((2, 3)), np.ones((3, 4)), np.ones(3), np.ones((3, 3), dtype=int)):
+        np.save(test, bad)
+        with pytest.raises(ValueError):
+            million.workload(args)
+    test.unlink()
+    test.hardlink_to(train)
+    with pytest.raises(ValueError, match="separate"):
+        million.workload(args)
