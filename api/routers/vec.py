@@ -13,6 +13,10 @@ from ..auth import get_current_user
 
 router = APIRouter(prefix="/vec", tags=["vec"])
 
+QueryWeights = Annotated[list[Annotated[float, Field(ge=0, allow_inf_nan=False)]] | None,
+                         Query(min_length=1, max_length=65536)]
+
+
 class VecAddRequest(BaseModel):
     """Schema for adding a vector."""
     text: str = Field(min_length=1, max_length=32768, pattern=r"\S")
@@ -184,7 +188,7 @@ def calculate_distance(  # pylint: disable=too-many-arguments
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
-    *, metric: DistanceMetric | None = None,
+    *, metric: DistanceMetric | None = None, weights: QueryWeights = None,
 ):
     """Calculate the distance between two vector IDs."""
     try:
@@ -196,7 +200,7 @@ def calculate_distance(  # pylint: disable=too-many-arguments
 
     metric = metric or current_user.distance_algo or DistanceMetric.COSINE
     try:
-        distance = get_distance(v1, v2, metric)
+        distance = get_distance(v1, v2, metric, weights=weights)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"distance": distance}
@@ -209,6 +213,7 @@ def get_k_similar_vectors(  # pylint: disable=too-many-arguments
     db: Session = Depends(get_db),
     vdb: VecDB = Depends(get_vec_db),
     *, approximate: bool = False, metric: DistanceMetric | None = None,
+    weights: QueryWeights = None,
 ):
     """Find k most similar vectors to a given vector ID."""
     owned(db, current_user.id, vec_id)
@@ -218,7 +223,7 @@ def get_k_similar_vectors(  # pylint: disable=too-many-arguments
     try:
         rank = vdb.filtered_search if approximate else vdb.exact
         results = rank(vdb.get(vec_id), k, (r.vec_id for r in candidates if r.vec_id != vec_id),
-                       metric=metric or current_user.distance_algo)
+                       metric=metric or current_user.distance_algo, weights=weights)
     except IndexError as exc:
         raise HTTPException(status_code=404, detail="Vector not found") from exc
     except ValueError as exc:
@@ -245,6 +250,8 @@ class SearchRequest(BaseModel, extra="forbid"):
     """Exactly one query source and optional owner-scoped predicates."""
     approximate: bool = False
     metric: DistanceMetric | None = None
+    weights: list[Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]] | None = Field(
+        default=None, min_length=1, max_length=65536)
     vector: list[float] | None = Field(default=None, min_length=1, max_length=65536)
     text: str | None = Field(default=None, min_length=1, max_length=32768, pattern=r"\S")
     k: int = Field(default=5, ge=1, le=100)
@@ -273,6 +280,11 @@ def query_vectors(
 ):
     """Search eligible records without inserting the query."""
     user_id, metric = current_user.id, req.metric or current_user.distance_algo
+    if req.weights is not None and (
+        metric not in (DistanceMetric.EUCLIDEAN, DistanceMetric.WEIGHTED_EUCLIDEAN)
+        or len(req.weights) != vdb.dim or not any(req.weights)
+    ):
+        raise HTTPException(422, "Expected one weight per dimension for Euclidean distance")
     query = req.vector
     if query is None:
         db.rollback()
@@ -285,7 +297,8 @@ def query_vectors(
     candidates = eligible.with_entities(Metadata.vec_id).yield_per(512)
     try:
         rank = vdb.filtered_search if req.approximate else vdb.exact
-        matches = rank(query, req.k, (row.vec_id for row in candidates), metric=metric)
+        matches = rank(query, req.k, (row.vec_id for row in candidates),
+                       metric=metric, weights=req.weights)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid query vector") from exc
     selected = {m["id"]: m for m in matches

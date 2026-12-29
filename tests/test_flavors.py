@@ -127,3 +127,16 @@ def test_scorecard(client):
     assert winners["euclidean"][0]["id"] == 10
     zero = client.post("/winners", json={"vector": [0]*4}).json()
     assert "cosine" not in zero and len(zero["dot"]) == 12
+
+
+def test_importance(client):
+    """Weighted scores match the gap table and the scorecard."""
+    payload = {"metric": "weighted", "vector": [7, 4, 3, 8], "weights": [4, 1, 0, 3]}
+    rows = client.post("/flavors", json=payload).json()
+    for row in rows:
+        expected = sum(w*(a-b)**2 for w, a, b in
+                       zip(payload["weights"], payload["vector"], row["vector"]))
+        assert row["distance"] == pytest.approx(expected**0.5)
+    best = client.post("/winners", json=payload).json()["weighted"]
+    assert best[0]["id"] == rows[0]["id"]
+    assert client.post("/flavors", json={**payload, "weights": [0]*4}).status_code == 422

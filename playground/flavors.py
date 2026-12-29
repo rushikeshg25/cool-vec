@@ -28,7 +28,8 @@ MENU = (
 )
 SPACES = {"euclidean": "l2", "cosine": "cosine", "dot": "ip"}
 RULES = {"euclidean": DistanceMetric.EUCLIDEAN, "cosine": DistanceMetric.COSINE,
-         "dot": DistanceMetric.DOT_PRODUCT, "manhattan": DistanceMetric.MANHATTAN}
+         "dot": DistanceMetric.DOT_PRODUCT, "manhattan": DistanceMetric.MANHATTAN,
+         "weighted": DistanceMetric.WEIGHTED_EUCLIDEAN}
 TOP = 5
 
 
@@ -36,11 +37,15 @@ class Taste(BaseModel, extra="forbid"):
     """The query has exactly the same dimensions and scale as each dish."""
     vector: list[Annotated[int, Field(strict=True, ge=0, le=10)]] = Field(
         min_length=4, max_length=4)
-    metric: Literal["euclidean", "cosine", "dot", "manhattan"] = "euclidean"
+    metric: Literal["euclidean", "cosine", "dot", "manhattan", "weighted"] = "euclidean"
+    weights: list[Annotated[int, Field(strict=True, ge=0, le=5)]] = Field(
+        default_factory=lambda: [1, 1, 1, 3], min_length=4, max_length=4)
 
     @model_validator(mode="after")
     def check_direction(self):
         """A zero vector has no angle to compare."""
+        if not any(self.weights):
+            raise ValueError("Raise at least one importance setting.")
         if self.metric == "cosine" and not any(self.vector):
             raise ValueError("Raise at least one slider for cosine similarity.")
         return self
@@ -64,7 +69,8 @@ def rank(taste):
     with TemporaryDirectory() as directory:
         with VecDB(directory, 4, len(MENU), SPACES.get(taste.metric, "l2")) as db:
             db.add_batch([vector for _, vector in MENU])
-            hits = db.exact(taste.vector, len(MENU), metric=RULES[taste.metric])
+            hits = db.exact(taste.vector, len(MENU), metric=RULES[taste.metric],
+                            weights=taste.weights if taste.metric == "weighted" else None)
     positions = {}
     for position, hit in enumerate(hits, 1):
         hit["name"], hit["vector"] = MENU[hit["id"]]
@@ -81,7 +87,8 @@ def winners(taste):
             for name, metric in RULES.items():
                 if name == "cosine" and not any(taste.vector):
                     continue
-                hits = db.exact(taste.vector, len(MENU), metric=metric)
+                hits = db.exact(taste.vector, len(MENU), metric=metric,
+                                weights=taste.weights if name == "weighted" else None)
                 result[name] = [hit for hit in hits if hit["distance"] == hits[0]["distance"]]
             return result
 

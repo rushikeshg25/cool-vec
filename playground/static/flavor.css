@@ -210,3 +210,11 @@ dialog:has(.duel) {width:min(95vw,680px)}
 @media(prefers-reduced-motion:no-preference) {
   .thumb {transition:transform .2s}
 }
+
+#importance {padding:16px 20px;margin-bottom:20px;background:white;border:1px solid var(--line);border-radius:18px}
+#importance p {font-size:14px;margin:4px 0 12px}
+#weights {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 28px}
+#weights label {font-size:14px;font-weight:650}
+#weights output {float:right;color:var(--dark)}
+#weights input {display:block;width:100%;margin:6px 0;accent-color:var(--tone)}
+@media(max-width:680px) {#weights {grid-template-columns:repeat(2,minmax(0,1fr))}}

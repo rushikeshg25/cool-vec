@@ -256,18 +256,18 @@ class Collection:
         return results
 
     @serialized
-    def search(self, vector, k=5, *, metric=None):
+    def search(self, vector, k=5, *, metric=None, weights=None):
         """Return public IDs in approximate ranking order."""
-        return self._results(self.engine.search(vector, k, metric=metric))
+        return self._results(self.engine.search(vector, k, metric=metric, weights=weights))
 
     @serialized
-    def exact(self, vector, k=5, *, metric=None):
+    def exact(self, vector, k=5, *, metric=None, weights=None):
         """Return public IDs in exact ranking order."""
-        return self._results(self.engine.exact(vector, k, metric=metric))
+        return self._results(self.engine.exact(vector, k, metric=metric, weights=weights))
 
     @serialized
     def query(  # pylint: disable=too-many-arguments
-        self, vector, k=5, *, where=None, max_distance=None, metric=None
+        self, vector, k=5, *, where=None, max_distance=None, metric=None, weights=None
     ):
         """Match a conjunction of top-level metadata equality predicates."""
         if where is not None and not isinstance(where, dict):
@@ -281,7 +281,8 @@ class Collection:
                 if all(key in attrs and equal(attrs[key], v) for key, v in where.items()):
                     yield slot
 
-        matches = self.engine.exact(vector, k, eligible() if where else None, metric=metric)
+        matches = self.engine.exact(vector, k, eligible() if where else None,
+                                    metric=metric, weights=weights)
         return self._results([m for m in matches
                               if max_distance is None or m["distance"] <= max_distance])
 

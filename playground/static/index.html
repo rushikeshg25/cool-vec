@@ -96,6 +96,7 @@
           <select id="metric">
             <option value="euclidean">Euclidean distance</option>
             <option value="manhattan">Manhattan distance</option>
+            <option value="weighted">Weighted Euclidean</option>
             <option value="cosine">Cosine similarity</option>
             <option value="dot">Dot product</option>
           </select>
@@ -105,6 +106,11 @@
         <button class="outline" id="compare" disabled><svg class="icon"><use href="#swap"/></svg>Compare searches</button>
       </div>
     </div>
+    <section id="importance" hidden aria-labelledby="importance-label">
+      <h3 id="importance-label">Which flavors matter most?</h3>
+      <p>Zero ignores a flavor. A larger weight makes each gap count more.</p>
+      <div id="weights"></div>
+    </section>
     <div id="results"></div>
     <button class="outline" id="expand" hidden>Show all 12 dishes</button>
   </section>
