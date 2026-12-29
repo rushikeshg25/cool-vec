@@ -82,6 +82,12 @@ class ProductIndex:
         result._encode(store, added)
         return result
 
+    @property
+    def nbytes(self):
+        """Measure without materializing a second copy of the chunks."""
+        stats = self.stats()
+        return stats["code_bytes"] + stats["id_bytes"] + stats["book_bytes"]
+
     def stats(self):
         """Count actual array payloads, including IDs separately from vector data."""
         rows = sum(len(ids) for ids, _ in self._chunks)

@@ -9,6 +9,11 @@ class InvertedFile:
 
     kind = "ivf"
 
+    @property
+    def nbytes(self):
+        """Resident centroid and posting array payloads."""
+        return self.centers.nbytes + sum(group.nbytes for group in self.postings)
+
     def arrays(self):
         """Store the lists as a single array with per-cluster sizes."""
         return {"centers": self.centers, "sizes": np.array(list(map(len, self.postings))),
@@ -29,7 +34,8 @@ class InvertedFile:
             raise ValueError("Invalid IVF postings")
         result = cls.__new__(cls)
         result.centers = centers
-        result.postings = np.split(labels, sizes.cumsum()[:-1])
+        # A surviving list must not pin a much larger, mostly retired label buffer.
+        result.postings = [group.copy() for group in np.split(labels, sizes.cumsum()[:-1])]
         return result
 
     def __init__(self, store, ids, metric, nlist):

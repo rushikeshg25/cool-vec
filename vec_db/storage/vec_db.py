@@ -18,13 +18,24 @@ from .exact import check_k, top_k
 from .clusters import positive, query_point
 from .ivf import InvertedFile
 from .pq import ProductIndex
-from .secondary import Entry, flush, load_or_build
+from .secondary import DEFAULT_CACHE_BYTES, Entry, IndexCache, flush, load_or_build
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, reading, serialized, validate_vector
 
 GRAPH_METRICS = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
                  "ip": DistanceMetric.DOT_PRODUCT}
 FLOAT32_EPS = float(np.spacing(np.float32(1)))
+
+
+def _check_index_settings(settings):
+    if settings.keys() - {"m", "ef", "ef_construction"}:
+        raise ValueError("Unknown HNSW parameter")
+    for name, value in settings.items():
+        minimum, maximum = (2, 10000) if name == "m" else (1, 1000000)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"Expected an integer for {name}")
+        if not minimum <= value <= maximum:
+            raise ValueError(f"Invalid HNSW parameter {name}")
 
 
 class CapacityError(RuntimeError):
@@ -41,7 +52,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         capacity: int = 1_000_000,
         space: str | None = None,
         *, identity=None, checkpoint_every=1000, index_settings=None, grow=False,
-        adopt_legacy=False, defer_index=False,
+        adopt_legacy=False, defer_index=False, index_cache_bytes=DEFAULT_CACHE_BYTES,
     ):
         """Initialize the VecDB instance."""
         if space not in (None, "cosine", "ip", "l2"):
@@ -49,14 +60,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if not isinstance(checkpoint_every, int) or checkpoint_every < 1:
             raise ValueError("checkpoint_every must be positive")
         self.index_settings = dict(index_settings or {})
-        if self.index_settings.keys() - {"m", "ef", "ef_construction"}:
-            raise ValueError("Unknown HNSW parameter")
-        for name, value in self.index_settings.items():
-            minimum, maximum = (2, 10000) if name == "m" else (1, 1000000)
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"Expected an integer for {name}")
-            if not minimum <= value <= maximum:
-                raise ValueError(f"Invalid HNSW parameter {name}")
+        _check_index_settings(self.index_settings)
+        self._secondary = IndexCache(index_cache_bytes)
         self.checkpoint_every = checkpoint_every
         self.db_path = Path(db_path)
         self.db_path.mkdir(parents=True, exist_ok=True)
@@ -73,7 +78,6 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.closed = False
 
         self.uncommitted = set()
-        self._secondary = {}
         self._index_lock = Lock()
         self.hnsw = None
         self.last_rebuild_ms = None
@@ -238,7 +242,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         age = max(0, time() - marker.stat().st_mtime) if self.wal.base else None
         return {**self.capacity_info(), "deleted": len(self.deleted),
                 "quarantined": len(self.uncommitted), "segments": segments,
-                "allocated_bytes": allocated,
+                "allocated_bytes": allocated, "index_cache": self._secondary.stats(),
                 "index_bytes": snapshot.stat().st_size if snapshot.exists() else 0,
                 "checkpoint_age_seconds": age, "checkpoint_sequence": self.wal.base,
                 "pending_mutations": self.wal.sequence - self.wal.base,
@@ -394,13 +398,13 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     def _refresh(self, factory, metric, *settings, retrain):
         """Refresh only added and removed rows of a compatible trained index."""
         key = (factory, metric)
-        previous = self._secondary.get(key)
-        reuse = previous is not None and previous.settings == settings
+        previous = self._secondary.lookup(key, settings)
+        reuse = previous is not None
         if reuse and not retrain and previous.current(self):
             return previous.index
         hidden = self.deleted | self.uncommitted
         if len(hidden) == self.count:
-            self._secondary.pop(key, None)
+            self._secondary.entries.pop(key, None)
             return None
         if retrain:
             index = factory(self.store, sorted(self._live_ids()), metric, *settings)
@@ -408,16 +412,17 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             index = previous.update(self, metric, hidden)
         else:
             index = load_or_build(self, factory, metric, settings, sorted(self._live_ids()))
-        self._secondary[key] = Entry(index, settings, self.wal.sequence, self.count, hidden,
-                                     self.uncommitted.copy(), retrain or reuse)
+        entry = Entry(index, settings, self.wal.sequence, self.count, hidden,
+                      self.uncommitted.copy(), retrain or reuse)
+        self._secondary.admit(self, key, entry)
         return index
 
     @serialized
     def retrain_indexes(self):
         """Relearn resident IVF and PQ models after a shift in the data distribution."""
-        for (factory, metric), entry in list(self._secondary.items()):
+        for (factory, metric), entry in list(self._secondary.entries.items()):
             self._snapshot(factory, metric, *entry.settings, retrain=True)
-        flush(self, self._secondary)
+        flush(self, self._secondary.entries)
 
     @reading
     def ivf_search(  # pylint: disable=too-many-arguments
@@ -477,7 +482,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self._save_index()
         try:
             self.wal.checkpoint(self.deleted)
-            flush(self, self._secondary)
+            flush(self, self._secondary.entries)
         except Exception:
             self.close()
             raise
@@ -502,11 +507,11 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             with self.lock:
                 try:
                     if not self.closed and self.owner == os.getpid():
-                        flush(self, self._secondary)
+                        flush(self, self._secondary.entries)
                 finally:
                     self.closed = True
                     self.hnsw = None
-                    self._secondary.clear()
+                    self._secondary.entries.clear()
                     self.store.close()
 
     @property

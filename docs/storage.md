@@ -135,3 +135,18 @@ first matching search checks the dataset ID, log sequence, row fingerprint,
 settings and live labels before reuse. Missing, damaged or incompatible
 archives cause a rebuild from the live vectors. A failed cache write does
 not fail the search. Keep these files private like the vectors themselves.
+
+## Index cache budget
+
+`VecDB(..., index_cache_bytes=64 * 1024**2)` keeps up to 64 MiB of secondary
+index payload per handle by default. The same option works on `Catalog.create`.
+Set `VEC_DB_INDEX_CACHE_BYTES` for the service. Zero disables retention while
+keeping disk snapshots. The least recently used compatible model is evicted
+first. A model larger than the budget can serve a query without evicting other
+models. A small budget can increase the cost of repeated queries and writes.
+
+Inspect `db.stats()["index_cache"]` for the budget, retained bytes, entry
+count, hits, misses and evictions. Hits include reuse for an incremental
+update. The byte count includes array payloads and an estimate for visibility
+sets. Allow additional memory for Python objects, HNSW, mapped vectors, work
+during builds, active queries and any PQ snapshots the application retains.
