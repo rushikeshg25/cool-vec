@@ -261,6 +261,11 @@ class Collection:
         return self._results(self.engine.search(vector, k, metric=metric, weights=weights))
 
     @serialized
+    def ivf_search(self, vector, k=5, **options):
+        """Search the collection's inverted lists and return logical IDs."""
+        return self._results(self.engine.ivf_search(vector, k, **options))
+
+    @serialized
     def exact(self, vector, k=5, *, metric=None, weights=None):
         """Return public IDs in exact ranking order."""
         return self._results(self.engine.exact(vector, k, metric=metric, weights=weights))

@@ -140,3 +140,13 @@ def test_importance(client):
     best = client.post("/winners", json=payload).json()["weighted"]
     assert best[0]["id"] == rows[0]["id"]
     assert client.post("/flavors", json={**payload, "weights": [0]*4}).status_code == 422
+
+
+def test_probing(client):
+    """The wider search checks every variation and agrees with the exact scan."""
+    payload = {"vector": [7, 4, 8, 2], "strategy": "ivf_flat", "variations": True}
+    small = client.post("/compare", json=payload).json()
+    large = client.post("/compare", json={**payload, "nprobe": 12}).json()
+    assert small["graph"]["candidates"] < large["graph"]["candidates"] == 1200
+    assert large["shared"] == 5 and large["graph"]["hits"] == large["exact"]["hits"]
+    assert client.post("/compare", json={**payload, "metric": "dot"}).status_code == 422

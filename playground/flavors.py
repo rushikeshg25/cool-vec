@@ -1,4 +1,5 @@
 """Explain nearest neighbors using four human-readable dimensions."""
+from functools import partial
 from math import isclose
 from statistics import median
 from tempfile import TemporaryDirectory
@@ -53,6 +54,8 @@ class Taste(BaseModel, extra="forbid"):
 
 class Comparison(Taste):
     """Only the optional comparison can build a larger scratch index."""
+    strategy: Literal["hnsw", "ivf_flat"] = "hnsw"
+    nprobe: int = Field(default=1, ge=1, le=12, strict=True)
     variations: bool = False
     breadth: Literal[5, 50] = 5
 
@@ -60,7 +63,9 @@ class Comparison(Taste):
     def check_graph(self):
         """Never present an exact fallback as a graph search."""
         if self.metric not in SPACES:
-            raise ValueError("HNSW cannot use this scoring rule.")
+            raise ValueError("Unsupported search comparison")
+        if self.strategy == "ivf_flat" and self.metric == "dot":
+            raise ValueError("Choose cosine or Euclidean for IVF-Flat")
         return self
 
 
@@ -125,6 +130,14 @@ def _tied_ids(exact, graph, shared):
     return [label for pair in pairs for label in pair]
 
 
+def _alternative(db, taste):
+    if taste.strategy == "ivf_flat":
+        profile = {}
+        search = partial(db.ivf_search, nlist=12, nprobe=taste.nprobe, profile=profile)
+        return {**_measure(search, taste.vector), **profile}
+    return _measure(db.search, taste.vector)
+
+
 def compare(taste):
     """Measure both paths on the same index and count shared labels at k=5."""
     rows = _recipes(taste.variations)
@@ -136,10 +149,11 @@ def compare(taste):
             for start in range(0, len(rows), 100):
                 db.add_batch(rows[start:start+100])
             exact = _measure(db.exact, taste.vector)
-            graph = _measure(db.search, taste.vector)
+            graph = _alternative(db, taste)
             graph_ids = {hit["id"] for hit in graph["hits"]}
             shared = graph_ids.intersection(hit["id"] for hit in exact["hits"])
             # Recheck alternatives outside the timer with the same precision as the scan.
             alternatives = db.exact(taste.vector, TOP, eligible=graph_ids - shared)
-    return {"count": len(rows), "exact": exact, "graph": graph, "shared": len(shared),
+    return {"count": len(rows), "strategy": taste.strategy, "exact": exact, "graph": graph,
+            "shared": len(shared),
             "tied": _tied_ids(exact["hits"], alternatives, shared)}

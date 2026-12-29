@@ -14,6 +14,8 @@ from .segments import Segments
 from .wal import Journal
 from .files import publish, write_json
 from .exact import top_k
+from .clusters import positive, query_point
+from .ivf import InvertedFile
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
 
@@ -67,6 +69,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self.closed = False
 
         self.uncommitted = set()
+        self._secondary = {}
         self.hnsw = None
         self.last_rebuild_ms = None
         self._allocation = (None, 0, 0)
@@ -368,6 +371,37 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
                 pass
         return self.exact(query, k, allowed, metric=metric)
 
+    def _snapshot(self, factory, metric, *settings):
+        """Cache a derived index only for one live row set and configuration."""
+        key = (factory, metric)
+        revision = (self.wal.sequence, frozenset(self.uncommitted), settings)
+        previous, index = self._secondary.get(key, (None, None))
+        if revision != previous:
+            ids = sorted(self._live_ids())
+            index = factory(self.store, ids, metric, *settings) if ids else None
+            self._secondary[key] = revision, index
+        return index
+
+    @serialized
+    def ivf_search(  # pylint: disable=too-many-arguments
+        self, query, k=5, eligible=None, *, nlist=16, nprobe=2, metric=None, profile=None
+    ):
+        """Probe centroid lists, then score eligible original rows exactly."""
+        positive(nlist, 256, "nlist")
+        positive(nprobe, nlist, "nprobe")
+        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+            raise ValueError("Expected positive k")
+        if metric is None:
+            metric = GRAPH_METRICS[self.hnsw.space]
+        point = query_point(query, self.dim, metric)
+        index = self._snapshot(InvertedFile, metric, nlist)
+        if index is None:
+            if profile is not None:
+                profile.update(lists=0, probed=0, candidates=0)
+            return []
+        ids = index.candidates(point, k, nprobe, eligible, profile)
+        return self.exact(query, k, ids, metric=metric)
+
     def _maybe_checkpoint(self):
         if self.wal.sequence - self.wal.base >= self.checkpoint_every:
             self.checkpoint()
@@ -401,6 +435,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if hasattr(self, "store"):
             with self.lock:
                 self.closed = True
+                self._secondary.clear()
                 self.store.close()
 
     @property

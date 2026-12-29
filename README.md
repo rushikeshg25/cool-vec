@@ -236,6 +236,23 @@ differences (L1). It also works with `get_distance` and `filtered_search`.
 L1 is a query-time option. Use an L2 store if you need to insert zero vectors.
 HNSW cannot score Manhattan, so filtered L1 searches always scan eligible rows.
 
+### IVF-Flat
+
+Use `db.ivf_search(query, k=5, nlist=16, nprobe=2)` on a VecDB or named
+collection. The first call trains deterministic k-means on a bounded sample
+and assigns live rows to inverted lists. Queries check the closest lists,
+widening for sparse filters until they can return k rows or run out. Original
+vectors supply exact scores within those lists. Probe all lists for an exact
+result. Duplicate samples or small stores can yield fewer than `nlist` lists.
+Pass a dictionary as `profile` to see list and candidate counts.
+
+Send `"strategy":"ivf_flat","nprobe":2` to `POST /vec/query` with a vector or
+text. The service requests 16 lists. Choose cosine or unweighted Euclidean.
+Lists cover the live store. Ownership and filters apply before ranking.
+Building runs under the store lock. The in-memory index is reused until
+a write, visibility change, configuration change or reopen. Use exact search
+for write-heavy workloads. Existing `approximate` requests still use HNSW.
+
 Use `db.exact(query, k=10, eligible=ids, exclude=query_id)` for an exact scan over unique eligible IDs. It returns up to k rows in ascending distance and ID order. The default block size is 512 rows. The standalone `storage.exact.top_k` scan only needs a store.
 
 ### Commit and retry policy
