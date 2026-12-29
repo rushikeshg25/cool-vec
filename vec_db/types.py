@@ -6,3 +6,4 @@ class DistanceMetric(Enum):
     EUCLIDEAN = "euclidean"
     DOT_PRODUCT = "dot_product"
     COSINE = "cosine"
+    MANHATTAN = "manhattan"

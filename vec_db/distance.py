@@ -21,6 +21,8 @@ def get_distance(vec1, vec2, metric: DistanceMetric) -> float:
         raise ValueError("Distance requires equal nonempty dimensions")
     if not np.isfinite(left).all() or not np.isfinite(right).all():
         raise ValueError("Distance requires finite components")
+    if metric == DistanceMetric.MANHATTAN:
+        return float(np.abs(left - right).sum())
     if metric == DistanceMetric.EUCLIDEAN:
         return norm(left - right)
     if metric == DistanceMetric.DOT_PRODUCT:

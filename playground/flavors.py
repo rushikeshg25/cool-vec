@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
-from vec_db import VecDB
+from vec_db import DistanceMetric, VecDB
 
 # Illustrative ratings in the same order as the photos, row by row.
 # Each vector is [heat, sweetness, tang, crunch] on a 0–10 scale.
@@ -34,7 +34,7 @@ class Taste(BaseModel, extra="forbid"):
     """The query has exactly the same dimensions and scale as each dish."""
     vector: list[Annotated[int, Field(strict=True, ge=0, le=10)]] = Field(
         min_length=4, max_length=4)
-    metric: Literal["euclidean", "cosine", "dot"] = "euclidean"
+    metric: Literal["euclidean", "cosine", "dot", "manhattan"] = "euclidean"
 
     @model_validator(mode="after")
     def check_direction(self):
@@ -49,13 +49,21 @@ class Comparison(Taste):
     variations: bool = False
     breadth: Literal[5, 50] = 5
 
+    @model_validator(mode="after")
+    def check_graph(self):
+        """Never present an exact fallback as a graph search."""
+        if self.metric not in SPACES:
+            raise ValueError("HNSW cannot use this scoring rule.")
+        return self
+
 
 def rank(taste):
     """Keep the original database labels when returning all twelve exact scores."""
     with TemporaryDirectory() as directory:
-        with VecDB(directory, 4, len(MENU), SPACES[taste.metric]) as db:
+        with VecDB(directory, 4, len(MENU), SPACES.get(taste.metric, "l2")) as db:
             db.add_batch([vector for _, vector in MENU])
-            hits = db.exact(taste.vector, len(MENU))
+            metric = DistanceMetric.MANHATTAN if taste.metric == "manhattan" else None
+            hits = db.exact(taste.vector, len(MENU), metric=metric)
     positions = {}
     for position, hit in enumerate(hits, 1):
         hit["name"], hit["vector"] = MENU[hit["id"]]

@@ -108,3 +108,13 @@ def test_input_checks(client, path):
     assert client.post(path, json={"metric": "cosine", "vector": [0]*4}).status_code == 422
     assert client.post(path, json={"vector": [1]*4},
                        headers={"origin": "https://example.org"}).status_code == 403
+
+
+def test_manhattan_menu(client):
+    """Changing just the score changes the winner without faking HNSW."""
+    payload = {"vector": [4, 4, 3, 8]}
+    assert client.post("/flavors", json=payload).json()[0]["name"] == "Double cheeseburger"
+    payload["metric"] = "manhattan"
+    winner = client.post("/flavors", json=payload).json()[0]
+    assert winner["name"] == "Korean fried chicken" and winner["distance"] == 5
+    assert client.post("/compare", json=payload).status_code == 422

@@ -9,6 +9,12 @@ const rules = {
     explain: 'Subtract each pair of ratings, square the differences, add them and take the square root. A large gap counts more than a small one.',
     score: d => d.toFixed(2),
   },
+  manhattan: {
+    name: 'Manhattan distance', label: 'Distance', column: 'Gap',
+    hint: 'Each point of difference counts once. Manhattan uses an exact scan only.',
+    explain: 'Add the four absolute gaps. A gap of four counts the same as four gaps of one.',
+    score: d => String(d),
+  },
   cosine: {
     name: 'Cosine similarity', label: 'Cosine', column: 'Product',
     hint: 'Higher is better. Matching proportions score 1, even at different intensities.',
@@ -85,7 +91,9 @@ function busy(state) {
   $('selection').setAttribute('aria-busy', String(state));
   $('results').setAttribute('aria-busy', String(state));
   $('results').inert = state;
-  $('math').disabled = $('compare').disabled = $('expand').disabled = state;
+  $('math').disabled = $('expand').disabled = state;
+  $('compare').disabled = state || metric === 'manhattan';
+  $('compare').hidden = metric === 'manhattan';
 }
 
 function update(delay = 0) {
@@ -192,7 +200,7 @@ function choose(index) {
     const row = element('tr');
     row.dataset.i = i;
     const gap = Math.abs(differences[i]);
-    const last = metric === 'euclidean'
+    const last = rule.column === 'Gap'
       ? element('td', gap || '✓ 0', !gap ? 'same' : '')
       : element('td', vector[i] * hit.vector[i]);
     row.append(element('td', name), element('td', vector[i]), element('td', hit.vector[i]), last);
@@ -247,6 +255,8 @@ function showMath() {
   let work = products.join(' + ') + ' = ' + dot;
   if (metric === 'euclidean') {
     work = '√(' + gaps.map(v => v + '²').join(' + ') + ')\n= √' + squares + ' ≈ ' + rule.score(selected.distance);
+  } else if (metric === 'manhattan') {
+    work = gaps.join(' + ') + ' = ' + rule.score(selected.distance);
   } else if (metric === 'cosine') {
     work += '\n' + dot + ' ÷ (' + length(vector) + ' × ' + length(dish) + ') ≈ ' + rule.score(selected.distance);
   }
