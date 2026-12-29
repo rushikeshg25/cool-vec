@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "7977de58-9c36-4511-b90c-1608514d8e29",
-    "name": "Cool Vector DB API",
-    "description": "Postman collection for the Cool Vector DB (FastAPI + SQLAlchemy)",
+    "name": "Slate Vec DB API",
+    "description": "Authenticate, store text and query the Slate Vec DB HTTP API.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [

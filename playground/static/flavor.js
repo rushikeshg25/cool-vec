@@ -178,7 +178,7 @@ function update(delay = 0) {
       choose(0);
       $('status').textContent = $('badge').textContent + '. ' + ranked[0].name + '. ' + $('reason').textContent;
     } catch {
-      if (!controller.signal.aborted) showError('Could not reach Cool Vec. Check the local server and retry.', true);
+      if (!controller.signal.aborted) showError('Could not reach Slate Vec DB. Check the local server and retry.', true);
     }
   }, delay);
 }

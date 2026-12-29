@@ -1,7 +1,7 @@
 [project]
-name = "vec-db-v0"
+name = "slate-vec-db"
 version = "0.1.0"
-description = "A simple vector database from scratch"
+description = "Embedded vector database with memory-mapped storage, exact and approximate search, and an optional FastAPI service"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -17,10 +17,6 @@ dependencies = [
     "numpy>=2,<3",
     "hnswlib==0.8.0",
 ]
-
-[project.scripts]
-dev = "uvicorn main:app --reload"
-init-db = "python main:main"
 
 [tool.scripts]
 dev = "uvicorn main:app --reload --host 127.0.0.1 --port 8000"
