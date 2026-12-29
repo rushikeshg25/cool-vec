@@ -1,3 +1,5 @@
+<a name="slate-vec-db"></a>
+
 <h1 align="center">
   <img src="docs/slate.svg" width="100%" alt="Slate Vec DB — Embedded vector search for Python">
 </h1>
@@ -82,6 +84,24 @@ unweighted Euclidean. Use `BinaryDB` for packed bits with Hamming or Jaccard
 distance. Lower distances rank first.
 
 [Search options and examples](docs/search.md) · [Collection operations](docs/collections.md)
+
+## Recall at one million vectors
+
+How many of the ten exact nearest neighbors did each method return?
+Each cell shows **baseline → recall profile** for cosine search on the
+same rows and held-out queries.
+
+| Method | Synthetic · 32D · 10 queries | GloVe · 25D · 50 queries |
+| --- | ---: | ---: |
+| HNSW | 34% → 98% | 90% → 100% |
+| IVF-Flat | 57% → 98% | 94% → 100% |
+| PQ | 26% → 83% | 54.8% → 96.4% |
+
+These small samples illustrate the tradeoff. The recall profile searches
+more of the HNSW graph and adapts IVF probes to the query. It also spends
+more time training PQ codebooks while keeping eight bytes of codes per vector.
+The default settings remain available. [Reproduce the comparison](docs/benchmarks.md#compare-recall-profiles)
+or [inspect the measurements](https://github.com/rushikeshg25/slate-vec-db/pull/140).
 
 ## Interactive demos
 
