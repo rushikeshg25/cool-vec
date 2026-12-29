@@ -44,3 +44,45 @@ def test_collapsed_codes(tmp_path):
                         {"metric": DistanceMetric.DOT_PRODUCT}):
             with pytest.raises(ValueError):
                 docs.pq_search([1, 0], **options)
+
+
+def test_refined_codebooks(tmp_path, monkeypatch):
+    """A deterministic restart keeps the lower reconstruction error at fixed width."""
+    rng = np.random.default_rng(12)
+    rows = rng.standard_normal((512, 8), dtype="f")
+    query = rng.standard_normal(8, dtype="f")
+    options = {"levels": 64, "parts": 2}
+
+    def distortion(index):
+        data = index.arrays()
+        reconstructed = np.hstack([data[f"book{i}"][code]
+                                   for i, code in enumerate(data["codes"].T)])
+        return np.sum((rows - reconstructed)**2)
+
+    with VecDB(tmp_path, 8, 513, "l2") as db:
+        for group in np.split(rows, 4):
+            db.add_batch(group)
+        base = db.pq_snapshot(**options)
+        refined = db.pq_snapshot(**options, refine=True)
+        assert base.stats()["code_bytes"] == refined.stats()["code_bytes"] == 1024
+        assert distortion(refined) <= distortion(base)
+        db.add(query)
+        expected = db.pq_search(query, **options, refine=True, eligible=[512])
+        assert expected == [{"id": 512, "distance": 0.0}]
+        with pytest.raises(ValueError):
+            db.pq_snapshot(refine="yes")
+    with VecDB(tmp_path, 8) as db:
+        monkeypatch.setattr("vec_db.storage.pq.train", lambda *_: pytest.fail("unexpected fit"))
+        assert db.pq_search(query, **options, refine=True, eligible=[512]) == expected
+
+
+def test_byte_codes(tmp_path):
+    """All 256 code values survive the wide codebook path."""
+    rows = np.arange(256, dtype="f").reshape(-1, 1)
+    with VecDB(tmp_path, 1, 256, "l2") as db:
+        for group in np.split(rows, 2):
+            db.add_batch(group)
+        snapshot = db.pq_snapshot(levels=256, refine=True)
+        encoded = snapshot.arrays()
+        assert encoded["codes"].max() == 255
+        np.testing.assert_array_equal(encoded["book0"][encoded["codes"][:, 0]], rows)
