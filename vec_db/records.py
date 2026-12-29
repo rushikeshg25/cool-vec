@@ -4,6 +4,7 @@ import json
 import math
 import sqlite3
 
+from . import attributes
 from .storage import VecDB
 from .storage.files import write_json
 from .storage.vec_store import serialized
@@ -44,7 +45,7 @@ def equal(left, right):
     return isinstance(left, bool) == isinstance(right, bool) and left == right
 
 
-class Collection:
+class Collection:  # pylint: disable=too-many-public-methods
     """The local mapping commits visibility after durable vector insertion."""
 
     def __init__(self, directory, config):
@@ -58,6 +59,7 @@ class Collection:
                 raise ValueError("Missing collection registry")
             self.sql = sqlite3.connect(registry, check_same_thread=False)
             self._initialize(marker.exists())
+            self._indexed = attributes.indexes(self.sql)
             if not marker.exists():
                 write_json(marker, {"version": 1})
         except BaseException:
@@ -109,6 +111,23 @@ class Collection:
     def hnsw(self):
         """Underlying index for diagnostics."""
         return self.engine.hnsw
+
+    @serialized
+    def create_metadata_index(self, field):
+        """Backfill a scalar top-level field and track future changes."""
+        attributes.configure(self.sql, field, True)
+        self._indexed.add(field)
+
+    @serialized
+    def drop_metadata_index(self, field):
+        """Remove an optional accelerator without changing any records."""
+        attributes.configure(self.sql, field, False)
+        self._indexed.discard(field)
+
+    @serialized
+    def metadata_indexes(self):
+        """List indexed field names in stable order."""
+        return sorted(self._indexed)
 
     def _reserve(self, record_id, metadata):
         if not isinstance(metadata, dict):
@@ -296,7 +315,7 @@ class Collection:
         validate_json(where)
 
         def eligible():
-            rows = self.sql.execute("SELECT slot,attrs FROM records WHERE slot IS NOT NULL")
+            rows = self.sql.execute(*attributes.select_candidates(self._indexed, where))
             for slot, encoded in rows:
                 attrs = json.loads(encoded)
                 if all(key in attrs and equal(attrs[key], v) for key, v in where.items()):

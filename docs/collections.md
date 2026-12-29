@@ -86,3 +86,21 @@ survive the move. The return value reports allocated bytes before and after.
 An interruption around publication can leave an unused generation on disk.
 Keep the collection directory private. Do not run this on service storage
 or on a raw VecDB directory.
+
+## Metadata indexes
+
+For frequent equality filters on a top-level field, call
+`notes.create_metadata_index("tag")` once. SQLite builds a partial expression
+index over live records and updates it in the same transaction as each write.
+`notes.query(q, where={"tag": "tea"})` then narrows the candidates before
+decoding metadata. The normal JSON comparison still checks every predicate.
+Nested objects, arrays and values SQLite cannot compare reliably use the scan
+path. Fields are case sensitive. Use an ASCII letter or underscore first,
+then letters, digits or underscores, up to 64 characters.
+
+Use `notes.metadata_indexes()` to inspect the registry and
+`notes.drop_metadata_index("tag")` to remove the index. Creation holds the
+collection lock while SQLite backfills existing records. Schedule this on a
+collection during a quiet period with disk space for the extra index. Existing
+collections require no migration unless you opt in. Use SQLite with JSON
+support on all writers, including during a rollback, or drop the index first.
