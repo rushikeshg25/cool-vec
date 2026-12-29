@@ -14,7 +14,7 @@ from ..types import DistanceMetric
 from .segments import Segments
 from .wal import Journal
 from .files import publish, write_json
-from .exact import check_k, top_k
+from .exact import check_k, rank_postings, top_k
 from .clusters import positive, query_point
 from .ivf import InvertedFile
 from .pq import ProductIndex
@@ -482,7 +482,8 @@ class VecDB:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 profile.update(lists=0, probed=0, candidates=0)
             return []
         ids = index.candidates(point, k, nprobe, eligible, profile)
-        return self.exact(query, k, ids, metric=metric)
+        # The current snapshot partitions live rows. No ID occurs in two lists.
+        return rank_postings(self.store, query, k, ids, metric)
 
     @reading
     def pq_snapshot(self, *, parts=None, levels=16, metric=None, refine=False):

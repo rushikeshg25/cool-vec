@@ -61,3 +61,33 @@ def test_adaptive_probes(tmp_path):
         assert profile["probed"] == 12
         with pytest.raises(ValueError):
             db.ivf_search(rows[0], nprobe="adaptive")
+
+
+@pytest.mark.parametrize("space", ["cosine", "l2"])
+def test_batched_ranking(tmp_path, space, monkeypatch):
+    """Preserve exact ties, filters and tombstones across scoring blocks."""
+    rng = np.random.default_rng(37)
+    rows = rng.standard_normal((4608, 5), dtype="f")
+    rows[::83] = [3, 4, 1, 2, 0]
+    query = rows[0]
+    with VecDB(tmp_path, 5, len(rows), space, checkpoint_every=10000) as db:
+        db.hnsw.index.set_num_threads(1)
+        for group in np.split(rows, 36):
+            db.add_batch(group)
+        db.delete(0)
+        db.quarantine({83})
+        expected = db.exact(query, 12)
+        assert db.ivf_search(query, 12, nprobe=16) == expected
+        keep = list(range(0, len(rows), 2))
+        filtered = db.exact(query, 22, keep)
+        assert db.ivf_search(query, 22, iter(keep * 2), nprobe=16) == filtered
+        fetch = db.store.get_batch
+        sizes = []
+
+        def observe(ids):
+            sizes.append(len(ids))
+            return fetch(ids)
+
+        monkeypatch.setattr(db.store, "get_batch", observe)
+        assert db.ivf_search(query, 12, nprobe=16) == expected
+        assert len(sizes) <= 2 and sum(sizes) == len(rows) - 2

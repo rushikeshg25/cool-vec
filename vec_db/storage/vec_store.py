@@ -246,6 +246,10 @@ class VecStore:  # pylint: disable=too-many-instance-attributes
     @reading
     def get_batch(self, ids: List[int]) -> np.ndarray:
         """Retrieve multiple vectors by their indices."""
+        if isinstance(ids, np.ndarray) and ids.ndim == 1 and ids.dtype.kind in "iu":
+            if ids.size and (ids.min() < 0 or ids.max() >= self.n_vecs):
+                raise IndexError("Index outside stored rows")
+            return self._arr[ids]
         if not isinstance(ids, list):
             ids = list(ids)
         for i in ids:

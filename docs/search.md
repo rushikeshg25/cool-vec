@@ -81,6 +81,10 @@ widening for sparse filters until they can return k rows or run out. Original
 vectors supply exact scores within those lists. Probe all lists for an exact
 result. Duplicate samples or small stores can yield fewer than `nlist` lists.
 Pass a dictionary as `profile` to see list and candidate counts.
+The engine gathers labels from the selected lists in arrays. It scores
+up to 4,096 vectors per block, with smaller blocks for high dimensions.
+Distance ties at the cutoff favor the lowest row numbers. This batching
+keeps the probe policy and the set of candidates unchanged.
 
 Use `nprobe="auto"` to adjust the number of lists for each query. The ratio
 of the nearest to median squared centroid distance scales the probe count

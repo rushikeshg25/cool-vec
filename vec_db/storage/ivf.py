@@ -73,16 +73,24 @@ class InvertedFile:
     ):
         """Widen sparse probes until at least k allowed rows or all lists are exhausted."""
         allowed = set(eligible) if eligible is not None else None
-        ids = []
+        groups = []
+        count = 0
         distances = squared(self.centers, point)
         order = np.argsort(distances, kind="stable")
         if nprobe == "auto":
             nprobe = adaptive_probes(distances)
         probes = 0
         for probes, label in enumerate(order, 1):
-            ids.extend(int(i) for i in self.postings[label] if allowed is None or i in allowed)
-            if probes >= nprobe and len(ids) >= k:
+            group = self.postings[label]
+            if allowed is not None:
+                if not allowed:
+                    continue
+                mask = np.fromiter((i in allowed for i in group), dtype=bool, count=len(group))
+                group = group[mask]
+            groups.append(group)
+            count += len(group)
+            if probes >= nprobe and count >= k:
                 break
         if profile is not None:
-            profile.update(lists=len(order), probed=probes, candidates=len(ids))
-        return ids
+            profile.update(lists=len(order), probed=probes, candidates=count)
+        return np.concatenate(groups) if groups else np.empty(0, dtype=np.int64)
