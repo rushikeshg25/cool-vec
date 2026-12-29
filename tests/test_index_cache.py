@@ -59,3 +59,16 @@ def test_lru(tmp_path):
     with VecDB(tmp_path, 2) as db, patch("vec_db.storage.pq.train",
                                        side_effect=AssertionError("refit after overflow")):
         assert db.pq_snapshot().stats()["rows"] == 102
+
+
+def test_snapshot_arrays_are_detached(tmp_path):
+    """Modifying an export cannot change ranking inside the shared cache."""
+    with VecDB(tmp_path, 2, 8, "l2") as db:
+        db.add_batch([[i, 1] for i in range(5)])
+        query = [4, 1]
+        expected = db.exact(query, 1)
+        assert db.pq_search(query, 1, rerank=1) == expected
+        exported = db.pq_snapshot().arrays()
+        for array in exported.values():
+            array.fill(0)
+        assert db.pq_search(query, 1, rerank=1) == expected
