@@ -5,6 +5,7 @@ import numpy as np
 
 from ..distance import cosine_distances, weight_scale
 from ..types import DistanceMetric
+from .ranking import ranked
 from .vec_store import validate_vector
 
 
@@ -27,6 +28,20 @@ def scores(rows, query, metric, scale=None):
     if metric != DistanceMetric.COSINE:
         raise ValueError("Unknown distance metric")
     return cosine_distances(rows, query)
+
+
+def rank_postings(store, query, k, ids, metric):
+    """Score unique, live IVF labels under the caller's shared database lock."""
+    point = validate_vector(query, store.dim, metric == DistanceMetric.COSINE).astype(float)
+    size = min(4096, max(1, 1_048_576 // store.dim))
+
+    def blocks():
+        for start in range(0, len(ids), size):
+            labels = ids[start:start + size]
+            rows = store.get_batch(labels).astype(float)
+            yield labels, scores(rows, point, metric)
+
+    return ranked(blocks(), k)
 
 
 def top_k(  # pylint: disable=too-many-arguments
