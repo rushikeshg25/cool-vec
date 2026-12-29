@@ -99,6 +99,8 @@
             <option value="weighted">Weighted Euclidean</option>
             <option value="cosine">Cosine similarity</option>
             <option value="dot">Dot product</option>
+            <option value="hamming">Hamming distance</option>
+            <option value="jaccard">Jaccard distance</option>
           </select>
           <svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </label>
@@ -106,6 +108,11 @@
         <button class="outline" id="compare" disabled><svg class="icon"><use href="#swap"/></svg>Compare searches</button>
       </div>
     </div>
+    <section id="bit-strip" hidden aria-labelledby="bit-label">
+      <h3 id="bit-label">Your four switches</h3>
+      <p>Move a slider across 5 to switch a flavor on or off.</p>
+      <div id="switches"></div>
+    </section>
     <section id="importance" hidden aria-labelledby="importance-label">
       <h3 id="importance-label">Which flavors matter most?</h3>
       <p>Zero ignores a flavor. A larger weight makes each gap count more.</p>
@@ -125,7 +132,7 @@
   <p>A vector is an ordered list of numbers. The sliders give us heat, sweetness, tang and crunch, each from 0 to 10. Each dish has four sample ratings in that same order.</p>
   <div class="equation" id="example"></div>
   <h3>Score each pair</h3>
-  <p>Euclidean distance gives large gaps extra weight. Manhattan adds up the gaps directly. Cosine similarity compares the proportions. Dot product rewards high ratings where your preferences are high. Change the scoring rule above the menu to try each one.</p>
+  <p>Euclidean distance gives large gaps extra weight. Manhattan adds up the gaps directly. Cosine similarity compares the proportions. Dot product rewards high ratings where your preferences are high. Weighted Euclidean lets you pick the importance of each flavor. Hamming and Jaccard compare on/off switches, with 5 as the threshold. Use Compare scores to see the winners.</p>
   <h3>Find the neighbors</h3>
   <p>An exact scan checks every dish. HNSW follows links between neighbors. IVF-Flat groups similar dishes into clusters and looks inside the nearest ones. Product quantization represents each recipe with short codes. Compare searches to see what a shortcut can miss.</p>
   <p class="note">Try resetting, then lower Crunch from 8 to 2. Watch which dish moves into first place.</p>

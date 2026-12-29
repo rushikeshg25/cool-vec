@@ -1,6 +1,7 @@
 """SQLAlchemy models for User and Metadata."""
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Index, Enum as SAEnum
+from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Index, LargeBinary
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import relationship
 from .database import Base
 from .types import DistanceMetric
@@ -46,3 +47,13 @@ class Receipt(Base):  # pylint: disable=too-few-public-methods
     key = Column(String(128), primary_key=True)
     fingerprint = Column(String(64), nullable=False)
     result = Column(String, nullable=False)
+
+
+class BinaryRow(Base):  # pylint: disable=too-few-public-methods
+    """Packed binary features live independently of the dense embedding space."""
+    __tablename__ = "binary_vectors"
+    __table_args__ = (Index("ix_binary_owner_dim", "user_id", "dim"),)
+    id = Column(String(32), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    dim = Column(Integer, nullable=False)
+    data = Column(LargeBinary, nullable=False)

@@ -47,10 +47,16 @@ def _dump(sql, target, dataset):
     with sql.connect() as conn, target.open("wb") as stream:
         if conn.scalar(select(tables["vector_dataset"].c.dataset_id)) != dataset:
             raise ValueError("SQL and vector dataset mismatch")
+        # An offline export can precede the first startup of the binary-capable service.
+        if not inspect(conn).has_table("binary_vectors"):
+            tables.pop("binary_vectors")
         for name, table in tables.items():
             result = conn.execution_options(stream_results=True).execute(select(table))
             for group in result.mappings().partitions(256):
                 rows = [dict(row) for row in group]
+                if name == "binary_vectors":
+                    for row in rows:
+                        row["data"] = row["data"].hex()
                 if name == "users":
                     for row in rows:
                         if row["distance_algo"] is not None:
@@ -70,6 +76,9 @@ def _load(sql, source, dataset):
             identity, name, rows = json.loads(cipher.decrypt(line.strip()))
             if identity != dataset:
                 raise ValueError("Mixed SQL backup")
+            if name == "binary_vectors":
+                for row in rows:
+                    row["data"] = bytes.fromhex(row["data"])
             if name == "metadata":
                 for row in rows:
                     if row["created_at"]:

@@ -11,7 +11,7 @@ from vec_db.models import Dataset
 from vec_db.storage.vec_db import CapacityError
 from vec_db.database import db
 from vec_db.embeddings import configured_embedder
-from api.routers import user, vec
+from api.routers import binary, user, vec
 from api.service_store import service_store, storage_settings
 
 # Embedder setup
@@ -42,6 +42,7 @@ app.add_middleware(
 app.state.embedder = embedder
 
 app.include_router(user.router)
+app.include_router(binary.router)
 app.include_router(vec.router)
 
 READY_TIMEOUT = 1.0

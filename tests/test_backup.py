@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from api.service_store import service_store
 from vec_db import Catalog, Metadata, User
 from vec_db.backup import export, restore
+from vec_db.models import BinaryRow
 
 
 def test_collection_copy(tmp_path):
@@ -47,6 +48,7 @@ def test_service_copy(tmp_path, monkeypatch):
         store.delete(store.add([0, 1]))
         session.add(User(id=1, username="alice", hashed_password="fixture"))
         session.flush()
+        session.add(BinaryRow(id="a", user_id=1, dim=9, data=b"\xff\x80"))
         session.add(Metadata(user_id=1, vec_id=store.add([1, 0]), text="tea"))
         session.commit()
     export(path, bundle, sql)
@@ -56,3 +58,4 @@ def test_service_copy(tmp_path, monkeypatch):
         assert store.search([1, 0])[0]["id"] == 1
         assert session.query(Metadata).one().user.username == "alice"
         assert store.deleted == {0}
+        assert session.get(BinaryRow, "a").data == b"\xff\x80"

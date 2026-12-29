@@ -34,7 +34,24 @@ def test_api_example(tmp_path, monkeypatch):
         assert len(responses["Raw vector"]) == 2
         assert client.post("/vec/query", json={"text": "ice", "ids": [0]}).json() == []
         check_request_metrics(client)
+        check_binary(client)
     sql.dispose()
+
+
+def check_binary(client):
+    """Run a complete binary lifecycle over authenticated HTTP."""
+    url = "/vec/binary"
+    for invalid in ([0, 2], [0, True], [0.0, 1], []):
+        assert client.post(url, json={"vector": invalid}).status_code == 422
+    row = {"vector": [1, 0, 1]}
+    idx = client.post(url, json=row).json()["id"]
+    client.post(url, json={"vector": [1, 0]}).raise_for_status()
+    assert client.get(f"{url}/{idx}").json() == {"id": idx, **row}
+    query = {"vector": [1, 0, 0], "metric": "jaccard"}
+    assert client.post(url+"/query", json=query).json() == [{"id": idx, "distance": 0.5}]
+    client.delete(f"{url}/{idx}").raise_for_status()
+    assert client.get(f"{url}/{idx}").status_code == 404
+    assert client.post(url+"/query", json=query).json() == []
 
 
 def check_request_metrics(client):

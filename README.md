@@ -236,6 +236,43 @@ differences (L1). It also works with `get_distance` and `filtered_search`.
 L1 is a query-time option. Use an L2 store if you need to insert zero vectors.
 HNSW cannot score Manhattan, so filtered L1 searches always scan eligible rows.
 
+### Binary vectors
+
+In Flavor Lab, choose Hamming or Jaccard. A rating of five or more
+turns a flavor on. Move a slider through five to see which bits change.
+
+Use a separate directory for packed bits. Hamming counts positions that
+differ. Jaccard distance divides that count by the number of positions
+where either vector has a 1. Two all-zero vectors have distance zero.
+
+```python
+from vec_db import BinaryDB, BinaryMetric
+
+with BinaryDB("data/flags", dim=4) as flags:
+    key = flags.add([1, 0, 0, 1])
+    print(flags.search([1, 1, 0, 1], metric=BinaryMetric.JACCARD))
+    print(flags.get(key))
+```
+
+The embedded SQLite file `binary.db` stores packed bytes and the bit width.
+Close it before copying it for backup. This separate store does not use
+the dense collection backup command. IDs are stable across deletes.
+Use `add_batch` for atomic groups or `delete(key)` to remove a row.
+
+The authenticated service accepts `POST /vec/binary` with
+`{"vector":[1,0,0,1]}`. Use its ID for `GET` or `DELETE /vec/binary/{id}`.
+Search with `POST /vec/binary/query` and
+`{"vector":[1,1,0,1],"metric":"jaccard","k":5}`. The default is `hamming`.
+Each exact scan considers only the caller's vectors of the same length.
+Use 1 to 65,536 integer bits. No embedding provider is called.
+
+Startup creates the additional `binary_vectors` SQL table and its owner and
+width index through the existing schema initializer. Existing dense rows
+are unchanged. Before upgrading, back up the paired service. Verify a binary
+write, read and search after startup. Use the updated service backup tool
+to preserve these rows. If rolling back the app, leave the table intact
+and keep the newer backup tool. Older versions do not export binary rows.
+
 ### Product quantization
 
 Use `db.pq_search(query, k=5, parts=8, levels=16, rerank=4)` for Euclidean

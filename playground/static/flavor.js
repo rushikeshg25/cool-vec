@@ -21,6 +21,18 @@ const rules = {
     explain: 'Multiply each squared gap by its importance. Add these values and take the square root. Zero ignores a flavor.',
     score: d => d.toFixed(2),
   },
+  hamming: {
+    name: 'Hamming distance', label: 'Mismatches', column: 'Different?',
+    hint: 'A rating of 5 or more switches a flavor on. Each switch that differs costs one point.',
+    explain: 'Read the ratings as switches. Count the places where one side is on and the other is off.',
+    score: d => String(d),
+  },
+  jaccard: {
+    name: 'Jaccard distance', label: 'Distance', column: 'Different?',
+    hint: 'Compare the flavors switched on by either side. Shared zeros have no effect.',
+    explain: 'Count different switches and divide by the number on in either vector. Two empty sets match exactly.',
+    score: d => d.toFixed(3),
+  },
   cosine: {
     name: 'Cosine similarity', label: 'Cosine', column: 'Product',
     hint: 'Higher is better. Matching proportions score 1, even at different intensities.',
@@ -98,7 +110,19 @@ const importance = flavors.map((name, i) => {
   return {input, value};
 });
 
+const binaryRule = () => metric === 'hamming' || metric === 'jaccard';
+const bits = () => vector.map(n => Number(n >= 5));
+
 function drawVector() {
+  $('bit-strip').hidden = !binaryRule();
+  if (binaryRule()) {
+    $('switches').replaceChildren(...bits().map((bit, i) => {
+      const tag = element('span', flavors[i] + ' ' + bit);
+      tag.dataset.i = i;
+      tag.className = bit ? 'on' : '';
+      return tag;
+    }));
+  }
   $('importance').hidden = metric !== 'weighted';
   importance.forEach(({input, value}, i) => {
     input.value = weights[i];
@@ -123,7 +147,7 @@ function busy(state) {
   $('results').setAttribute('aria-busy', String(state));
   $('results').inert = state;
   $('scores').disabled = $('math').disabled = $('expand').disabled = state;
-  $('compare').hidden = ['manhattan', 'weighted'].includes(metric);
+  $('compare').hidden = binaryRule() || ['manhattan', 'weighted'].includes(metric);
   $('compare').disabled = state || $('compare').hidden;
 }
 
@@ -180,6 +204,11 @@ function photo(node, id) {
 }
 
 function reason(hit, differences) {
+  if (binaryRule()) {
+    const different = flavors.filter((_, i) => bits()[i] !== hit.bits[i]);
+    return different.length ? 'Ratings of 5 or more count as on. These switches differ here — ' +
+      different.join(', ') + '.' : 'All four switches match. Ratings of 5 or more count as on.';
+  }
   if (metric === 'cosine') {
     return hit.distance < 1e-10 ? 'The four ratings are in the same proportions as yours.'
       : 'Cosine compares the balance of flavors. Intensities can differ even when the score is close to 1.';
@@ -248,7 +277,10 @@ function choose(index) {
       ? element('td', gap || '✓ 0', !gap ? 'same' : '')
       : element('td', vector[i] * hit.vector[i]);
     if (metric === 'weighted') last = element('td', weights[i] * gap * gap);
-    row.append(element('td', name), element('td', vector[i]), element('td', hit.vector[i]), last);
+    const left = binaryRule() ? bits()[i] : vector[i];
+    const right = binaryRule() ? hit.bits[i] : hit.vector[i];
+    if (binaryRule()) last = element('td', left === right ? 'No' : 'Yes', left === right ? 'same' : '');
+    row.append(element('td', name), element('td', left), element('td', right), last);
     return row;
   }));
   $('label').textContent = rule.label;
@@ -306,6 +338,14 @@ function showMath() {
     work = gaps.join(' + ') + ' = ' + rule.score(selected.distance);
   } else if (metric === 'cosine') {
     work += '\n' + dot + ' ÷ (' + length(vector) + ' × ' + length(dish) + ') ≈ ' + rule.score(selected.distance);
+  }
+  if (binaryRule()) {
+    const left = bits();
+    const diff = left.filter((value, i) => value !== selected.bits[i]).length;
+    const union = left.filter((value, i) => value || selected.bits[i]).length;
+    work = 'You  ' + left.join(' ') + '\nDish  ' + selected.bits.join(' ') + '\n';
+    work += metric === 'hamming' ? 'Different switches = ' + diff
+      : union ? diff + ' ÷ ' + union + ' ≈ ' + rule.score(selected.distance) : 'Both empty = 0';
   }
   const title = element('h2', rule.name);
   title.id = 'detail-title';
