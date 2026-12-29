@@ -3,6 +3,7 @@ import numpy as np
 
 from ..types import DistanceMetric
 from .clusters import assign, blocks, query_point, squared, train, training_rows
+from .exact import check_k
 
 
 class ProductIndex:
@@ -56,8 +57,7 @@ class ProductIndex:
 
     def search(self, query, k=5, eligible=None):
         """Scan compressed codes in blocks, returning estimated distances and original IDs."""
-        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
-            raise ValueError("Expected positive k")
+        check_k(k)
         tables = self._tables(query_point(query, self._dim, self._metric))
         allowed = set(eligible) if eligible is not None else None
         best = []

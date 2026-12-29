@@ -13,7 +13,7 @@ from ..types import DistanceMetric
 from .segments import Segments
 from .wal import Journal
 from .files import publish, write_json
-from .exact import top_k
+from .exact import check_k, top_k
 from .clusters import positive, query_point
 from .ivf import InvertedFile
 from .pq import ProductIndex
@@ -22,6 +22,7 @@ from .vec_store import VecStore, serialized, validate_vector
 
 GRAPH_METRICS = {"cosine": DistanceMetric.COSINE, "l2": DistanceMetric.EUCLIDEAN,
                  "ip": DistanceMetric.DOT_PRODUCT}
+FLOAT32_EPS = float(np.spacing(np.float32(1)))
 
 
 class CapacityError(RuntimeError):
@@ -319,21 +320,29 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self, query_vec: List[float], k: int = 5, *, metric=None, weights=None
     ) -> List[dict]:
         """Search for the k nearest neighbors of a query vector."""
-        if not isinstance(k, int) or k < 1:
-            raise ValueError("k must be positive")
+        check_k(k)
         space = self.hnsw.space
         if weights is not None or metric not in (None, GRAPH_METRICS[space]):
             return self.exact(query_vec, k, metric=metric, weights=weights)
         query = validate_vector(query_vec, self.dim, space == "cosine")
         ids, distances = self.hnsw.search(query, k=k)
+        values = np.asarray(distances).tolist()
+        if not values:
+            return []
+        # Float32 can collapse distinct scores. The native inner product is
+        # stored as 1 - dot, so converting back can erase small dot products.
+        if space == "ip" or len(set(values)) < len(values):
+            return self.exact(query, k, map(int, ids))
         if space == "l2":
-            distances = map(math.sqrt, distances)
-        elif space == "ip":
-            distances = distances - 1
-        return [
-            {"id": int(i), "distance": float(d)}
-            for i, d in zip(ids, distances)
-        ]
+            if values[0] < np.finfo(np.float32).tiny:
+                return self.exact(query, k, map(int, ids))
+            values = map(math.sqrt, values)
+        else:
+            # Allow for rounding accumulated during normalization and summation.
+            margin = self.dim * FLOAT32_EPS
+            if values[0] <= margin or values[-1] >= 2 - margin:
+                return self.exact(query, k, map(int, ids))
+        return [{"id": int(i), "distance": d} for i, d in zip(ids, values)]
 
     @serialized
     def exact(  # pylint: disable=too-many-arguments
@@ -355,6 +364,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self, query, k, eligible, metric=None, *, weights=None
     ):
         """Try matching graph space, with an exact fallback for small or sparse sets."""
+        check_k(k)
         space = GRAPH_METRICS[self.hnsw.space]
         if weights is not None or metric not in (None, space):
             return self.exact(query, k, eligible, metric=metric, weights=weights)
@@ -390,8 +400,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         """Probe centroid lists, then score eligible original rows exactly."""
         positive(nlist, 256, "nlist")
         positive(nprobe, nlist, "nprobe")
-        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
-            raise ValueError("Expected positive k")
+        check_k(k)
         if metric is None:
             metric = GRAPH_METRICS[self.hnsw.space]
         point = query_point(query, self.dim, metric)
@@ -422,8 +431,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
     ):
         """Use codes for candidate selection and return exact distances for the shortlist."""
         positive(rerank, 64, "rerank")
-        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
-            raise ValueError("Expected positive k")
+        check_k(k)
         if metric is None:
             metric = GRAPH_METRICS[self.hnsw.space]
         query_point(query, self.dim, metric)
