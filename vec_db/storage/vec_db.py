@@ -17,6 +17,7 @@ from .exact import check_k, top_k
 from .clusters import positive, query_point
 from .ivf import InvertedFile
 from .pq import ProductIndex
+from .secondary import load_or_build
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
 
@@ -388,8 +389,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         revision = (self.wal.sequence, frozenset(self.uncommitted), settings)
         previous, index = self._secondary.get(key, (None, None))
         if revision != previous:
-            ids = sorted(self._live_ids())
-            index = factory(self.store, ids, metric, *settings) if ids else None
+            index = load_or_build(self, factory, metric, settings, sorted(self._live_ids()))
             self._secondary[key] = revision, index
         return index
 

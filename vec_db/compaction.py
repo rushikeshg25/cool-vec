@@ -59,7 +59,8 @@ def copy_live(source, target):
 
 def check_contents(directory):
     """Refuse cleanup if a private generation contains unrelated files."""
-    pattern = (r"vectors\.bin|part-[0-9a-f]{32}\.bin|records\.db|redo-\d+\.log|"
+    pattern = (r"secondary-(?:ivf|pq)-(?:euclidean|cosine)\.npz(?:\.tmp)?|"
+               r"vectors\.bin|part-[0-9a-f]{32}\.bin|records\.db|redo-\d+\.log|"
                r"hnsw\.index|(?:hnsw|wal|segments|embedding|registry|deleted(?:-\d+)?)\.json")
     for item in directory.iterdir():
         if item.is_symlink() or not item.is_file() or not re.fullmatch(pattern, item.name):

@@ -4,8 +4,33 @@ import numpy as np
 from .clusters import assign, blocks, squared, train, training_rows
 
 
-class InvertedFile:  # pylint: disable=too-few-public-methods
+class InvertedFile:
     """One in-memory snapshot of live labels, grouped by nearest centroid."""
+
+    kind = "ivf"
+
+    def arrays(self):
+        """Store the lists as a single array with per-cluster sizes."""
+        return {"centers": self.centers, "sizes": np.array(list(map(len, self.postings))),
+                "labels": np.concatenate(self.postings)}
+
+    @classmethod
+    def restore(cls, arrays, ids, _metric, stamp):
+        """Validate centroids, list boundaries and all visible labels."""
+        dim = stamp["dim"]
+        centers, sizes, labels = arrays["centers"], arrays["sizes"], arrays["labels"]
+        if (centers.dtype != np.float64 or centers.shape != (len(sizes), dim)
+                or not 0 < len(sizes) <= stamp["settings"][0] or not np.isfinite(centers).all()):
+            raise ValueError("Invalid IVF centers")
+        if (sizes.shape != (len(centers),) or sizes.dtype != np.int64
+                or (sizes < 0).any() or (sizes > len(ids)).any() or sizes.sum() != len(ids)):
+            raise ValueError("Invalid IVF list lengths")
+        if labels.dtype != np.int64 or not np.array_equal(np.sort(labels), ids):
+            raise ValueError("Invalid IVF postings")
+        result = cls.__new__(cls)
+        result.centers = centers
+        result.postings = np.split(labels, sizes.cumsum()[:-1])
+        return result
 
     def __init__(self, store, ids, metric, nlist):
         self.centers = train(training_rows(store, ids, metric), nlist)
