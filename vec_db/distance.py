@@ -1,6 +1,7 @@
 """Pairwise distances with float64 accumulation."""
 import numpy as np
 
+from .binary import BinaryMetric, binary_distance
 from .types import DistanceMetric
 
 
@@ -29,8 +30,12 @@ def weight_scale(metric, weights, dim):
     return np.sqrt(values)
 
 
-def get_distance(vec1, vec2, metric: DistanceMetric, *, weights=None) -> float:
+def get_distance(vec1, vec2, metric: DistanceMetric | BinaryMetric, *, weights=None) -> float:
     """Return a lower-is-closer distance for two finite vectors."""
+    if isinstance(metric, BinaryMetric):
+        if weights is not None:
+            raise ValueError("Binary metrics do not use weights")
+        return binary_distance(vec1, vec2, metric)
     left, right = np.asarray(vec1, dtype=float), np.asarray(vec2, dtype=float)
     if left.ndim != 1 or not left.size or left.shape != right.shape:
         raise ValueError("Distance requires equal nonempty dimensions")

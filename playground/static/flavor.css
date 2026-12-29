@@ -231,3 +231,9 @@ dialog:has(.duel) {width:min(95vw,680px)}
 .method {flex-wrap:wrap}
 .method select {max-width:100%}
 .duel section {min-width:0;overflow-wrap:anywhere}
+
+#bit-strip {margin-bottom:22px}
+#bit-strip p {font-size:14px;margin:4px 0 10px}
+#switches {display:flex;flex-wrap:wrap;gap:8px}
+#switches span {font-size:14px;font-weight:700;color:var(--muted);border-radius:9px;padding:6px 12px;background:#eeede7}
+#switches .on {background:var(--shade);color:var(--dark)}

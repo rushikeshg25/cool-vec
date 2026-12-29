@@ -9,7 +9,8 @@ from typing import Annotated, Literal
 import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
-from vec_db import DistanceMetric, VecDB
+from vec_db import BinaryMetric, DistanceMetric, VecDB
+from vec_db.binary import nearest, pack
 
 # Illustrative ratings in the same order as the photos, row by row.
 # Each vector is [heat, sweetness, tang, crunch] on a 0–10 scale.
@@ -32,13 +33,27 @@ RULES = {"euclidean": DistanceMetric.EUCLIDEAN, "cosine": DistanceMetric.COSINE,
          "dot": DistanceMetric.DOT_PRODUCT, "manhattan": DistanceMetric.MANHATTAN,
          "weighted": DistanceMetric.WEIGHTED_EUCLIDEAN}
 TOP = 5
+FLAG_THRESHOLD = 5
+BINARY = {metric.value for metric in BinaryMetric}
+
+
+def flags(vector):
+    """Interpret each rating of five or above as present."""
+    return [int(value >= FLAG_THRESHOLD) for value in vector]
+
+
+def _binary_menu(vector, metric):
+    rows = ((i, pack(flags(row), 4)) for i, (_, row) in enumerate(MENU))
+    return nearest(pack(flags(vector), 4), rows, len(MENU), metric)
+
 
 
 class Taste(BaseModel, extra="forbid"):
     """The query has exactly the same dimensions and scale as each dish."""
     vector: list[Annotated[int, Field(strict=True, ge=0, le=10)]] = Field(
         min_length=4, max_length=4)
-    metric: Literal["euclidean", "cosine", "dot", "manhattan", "weighted"] = "euclidean"
+    metric: Literal["euclidean", "cosine", "dot", "manhattan", "weighted",
+                    "hamming", "jaccard"] = "euclidean"
     weights: list[Annotated[int, Field(strict=True, ge=0, le=5)]] = Field(
         default_factory=lambda: [1, 1, 1, 3], min_length=4, max_length=4)
 
@@ -72,14 +87,19 @@ class Comparison(Taste):
 
 def rank(taste):
     """Keep the original database labels when returning all twelve exact scores."""
-    with TemporaryDirectory() as directory:
-        with VecDB(directory, 4, len(MENU), SPACES.get(taste.metric, "l2")) as db:
-            db.add_batch([vector for _, vector in MENU])
-            hits = db.exact(taste.vector, len(MENU), metric=RULES[taste.metric],
-                            weights=taste.weights if taste.metric == "weighted" else None)
+    if taste.metric in BINARY:
+        hits = _binary_menu(taste.vector, taste.metric)
+    else:
+        with TemporaryDirectory() as directory:
+            with VecDB(directory, 4, len(MENU), SPACES.get(taste.metric, "l2")) as db:
+                db.add_batch([vector for _, vector in MENU])
+                hits = db.exact(taste.vector, len(MENU), metric=RULES[taste.metric],
+                                weights=taste.weights if taste.metric == "weighted" else None)
     positions = {}
     for position, hit in enumerate(hits, 1):
         hit["name"], hit["vector"] = MENU[hit["id"]]
+        if taste.metric in BINARY:
+            hit["bits"] = flags(hit["vector"])
         hit["rank"] = positions.setdefault(hit["distance"], position)
     return hits
 
@@ -95,6 +115,9 @@ def winners(taste):
                     continue
                 hits = db.exact(taste.vector, len(MENU), metric=metric,
                                 weights=taste.weights if name == "weighted" else None)
+                result[name] = [hit for hit in hits if hit["distance"] == hits[0]["distance"]]
+            for name in sorted(BINARY):
+                hits = _binary_menu(taste.vector, name)
                 result[name] = [hit for hit in hits if hit["distance"] == hits[0]["distance"]]
             return result
 

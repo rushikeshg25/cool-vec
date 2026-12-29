@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from vec_db import VecDB
 from vec_db.database import Base, db
-from vec_db.models import Dataset, Metadata, User
+from vec_db.models import BinaryRow, Dataset, Metadata, User
 from vec_db.storage.wal import position
 from .routers.vec import reconcile
 
@@ -31,7 +31,7 @@ def preflight(session, path, verified_id):
         return disk
     if verified_id or wal.exists() or (path / "vectors.bin").exists() or any(
             model.__tablename__ in tables and session.query(model.id).first()
-            for model in (Metadata, User)):
+            for model in (Metadata, User, BinaryRow)):
         raise RuntimeError("Unpaired dataset. Verify the backup before adoption")
     return None
 

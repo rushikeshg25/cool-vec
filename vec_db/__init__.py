@@ -2,6 +2,7 @@
 from importlib import import_module
 from typing import TYPE_CHECKING
 
+from .binary import BinaryDB, BinaryMetric, binary_distance
 from .types import DistanceMetric
 from .distance import get_distance
 from .storage import VecDB

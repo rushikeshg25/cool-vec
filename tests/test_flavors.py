@@ -161,3 +161,19 @@ def test_compression(client):
     assert narrow["graph"]["book_bytes"] == 16*4*4
     assert narrow["graph"]["raw_bytes"] == 1200*4*4
     assert wide["shared"] >= narrow["shared"]
+
+
+@pytest.mark.parametrize("metric", ["hamming", "jaccard"])
+def test_switches(client, metric):
+    """Five is the inclusive threshold for a flavor to be present."""
+    payload = {"vector": [5, 4, 0, 7], "metric": metric}
+    rows = client.post("/flavors", json=payload).json()
+    assert len(rows) == 12
+    for row in rows:
+        bits = [int(value >= 5) for value in row["vector"]]
+        assert row["bits"] == bits
+        diff = sum(a != b for a, b in zip([1, 0, 0, 1], bits))
+        union = 2 + bits[1] + bits[2]
+        assert row["distance"] == (diff if metric == "hamming" else diff/union)
+    winners = client.post("/winners", json=payload).json()[metric]
+    assert [r["id"] for r in winners] == [r["id"] for r in rows if r["rank"] == 1]

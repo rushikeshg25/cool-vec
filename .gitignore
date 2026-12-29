@@ -230,6 +230,8 @@ registry.json
 registry.json.tmp
 records.db
 records.db-*
+binary.db
+binary.db-*
 **/collections/*/*/config.json
 **/collections/*/*/config.json.tmp
 **/collections/*/*/current.json
