@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from vec_db import VecDB
 from vec_db.database import Base, db
 from vec_db.models import BinaryRow, Dataset, Metadata, User
+from vec_db.storage.secondary import DEFAULT_CACHE_BYTES
 from vec_db.storage.wal import position
 from .routers.vec import reconcile
 
@@ -42,19 +43,24 @@ def storage_settings():
     grow = os.getenv("VEC_DB_GROW", "false").lower()
     if not 1 <= capacity <= 2**31 - 1 or grow not in ("true", "false"):
         raise ValueError("Invalid VEC_DB_CAPACITY or VEC_DB_GROW")
-    return {"capacity": capacity, "grow": grow == "true"}
+    budget = int(os.getenv("VEC_DB_INDEX_CACHE_BYTES", str(DEFAULT_CACHE_BYTES)))
+    if budget < 0:
+        raise ValueError("Invalid VEC_DB_INDEX_CACHE_BYTES")
+    return {"capacity": capacity, "grow": grow == "true", "index_cache_bytes": budget}
 
 
 @contextmanager
 def service_store(  # pylint: disable=too-many-arguments
-    sql, path, identity, *, capacity=100_000, verified_id=None, grow=False
+    sql, path, identity, *, capacity=100_000, verified_id=None, grow=False,
+    index_cache_bytes=DEFAULT_CACHE_BYTES,
 ):
     """Only initialize both sides automatically for a fresh installation."""
     path = Path(path)
     with Session(sql) as session:
         expected = preflight(session, path, verified_id)
     with VecDB(path, dim=identity["dimension"], capacity=capacity,
-               space="cosine", identity=identity, defer_index=True, grow=grow) as store:
+               space="cosine", identity=identity, defer_index=True, grow=grow,
+               index_cache_bytes=index_cache_bytes) as store:
         actual = store.wal.binding["id"]
         if expected != actual and (expected is not None or not store.store.created):
             raise RuntimeError("Vector dataset changed during startup")

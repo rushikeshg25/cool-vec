@@ -14,8 +14,8 @@ class ProductIndex:
     kind = "pq"
 
     def arrays(self):
-        """Only numeric arrays are persisted."""
-        books = {f"book{i}": book for i, book in enumerate(self._books)}
+        """Export independent numeric arrays without exposing shared codebooks."""
+        books = {f"book{i}": book.copy() for i, book in enumerate(self._books)}
         labels, codes = zip(*self._chunks)
         return {"ids": np.concatenate(labels), "codes": np.concatenate(codes), **books}
 
@@ -81,6 +81,12 @@ class ProductIndex:
                 result._chunks.append((ids, codes))
         result._encode(store, added)
         return result
+
+    @property
+    def nbytes(self):
+        """Measure without materializing a second copy of the chunks."""
+        stats = self.stats()
+        return stats["code_bytes"] + stats["id_bytes"] + stats["book_bytes"]
 
     def stats(self):
         """Count actual array payloads, including IDs separately from vector data."""
