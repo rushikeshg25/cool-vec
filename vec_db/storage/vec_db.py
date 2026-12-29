@@ -42,7 +42,7 @@ class CapacityError(RuntimeError):
     """The current layout cannot accommodate a write."""
 
 
-class VecDB:  # pylint: disable=too-many-instance-attributes
+class VecDB:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
     """High-level orchestrator: embedder + VecStore + HNSW index."""
 
     def __init__(  # pylint: disable=too-many-arguments
@@ -122,7 +122,10 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
             self._save_index()
 
     def _graph(self, space):
-        return HNSWIndex(self.dim, self.store.capacity, space, **self.index_settings)
+        settings = self.index_settings.copy()
+        if self.hnsw is not None:
+            settings["ef"] = self.hnsw.ef
+        return HNSWIndex(self.dim, self.store.capacity, space, **settings)
 
     def _live_ids(self):
         return set(range(self.count)).difference(self.deleted, self.uncommitted)
@@ -139,7 +142,12 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         path = self.db_path / "hnsw.index"
         try:
             manifest = json.loads((self.db_path / "hnsw.json").read_text("utf8"))
-            if manifest != self._manifest(path):
+            # ef controls queries only. The native loader applies it after loading.
+            expected = self._manifest(path)
+            if isinstance(manifest, dict) and isinstance(manifest.get("settings"), dict):
+                manifest["settings"].pop("ef", None)
+            expected["settings"] = {k: v for k, v in self.index_settings.items() if k != "ef"}
+            if manifest != expected:
                 return False
             self.hnsw.load(path)
             return set(self.hnsw.index.get_ids_list()) == self._live_ids()
@@ -321,6 +329,38 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         if self.deleted.intersection(ids) or self.uncommitted.intersection(ids):
             raise IndexError("Vector deleted")
         return self.store.get_batch(ids)
+
+    @serialized
+    def tune_hnsw(self, queries, *, k=10, target=0.95, efforts=(64, 128, 256, 512, 1024, 2048)):
+        """Select the lowest tested ef meeting a held-out recall target on this handle."""
+        check_k(k)
+        if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 1:
+            raise ValueError("Expected target recall in (0, 1]")
+        efforts = list(efforts)
+        for value in efforts:
+            positive(value, 1_000_000, "ef")
+        if not efforts or len(self.hnsw) < k:
+            raise ValueError("Provide search efforts and at least k live vectors")
+        samples = [validate_vector(q, self.dim, self.hnsw.space == "cosine", snapshot=True)
+                   for q in queries]
+        if not samples:
+            raise ValueError("Provide held-out queries")
+        truth = [{hit["id"] for hit in self.exact(q, k)} for q in samples]
+        scores = {}
+        previous = self.hnsw.ef
+        try:
+            for ef in sorted(set(efforts)):
+                self.hnsw.set_ef(ef)
+                matches = sum(len(ids.intersection(hit["id"] for hit in self.search(q, k)))
+                              for q, ids in zip(samples, truth))
+                scores[ef] = matches / (k * len(samples))
+                if scores[ef] >= target:
+                    return {"ef": ef, "recall": scores, "met_target": True}
+        except BaseException:
+            self.hnsw.set_ef(previous)
+            raise
+        self.hnsw.set_ef(previous)
+        return {"ef": previous, "recall": scores, "met_target": False}
 
     @reading
     def search(
