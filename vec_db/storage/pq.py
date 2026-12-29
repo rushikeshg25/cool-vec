@@ -14,8 +14,8 @@ class ProductIndex:
     kind = "pq"
 
     def arrays(self):
-        """Only numeric arrays are persisted."""
-        books = {f"book{i}": book for i, book in enumerate(self._books)}
+        """Export independent numeric arrays without exposing shared codebooks."""
+        books = {f"book{i}": book.copy() for i, book in enumerate(self._books)}
         labels, codes = zip(*self._chunks)
         return {"ids": np.concatenate(labels), "codes": np.concatenate(codes), **books}
 
