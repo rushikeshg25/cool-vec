@@ -130,3 +130,16 @@ are unchanged. Before upgrading, back up the paired service. Verify a binary
 write, read and search after startup. Use the updated service backup tool
 to preserve these rows. If rolling back the app, leave the table intact
 and keep the newer backup tool. Older versions do not export binary rows.
+
+## Incremental updates
+
+A warm index applies changes on its next query. IVF assigns newly visible
+rows to the existing centroids. PQ encodes only those rows with the existing
+codebooks. Both drop deleted and hidden IDs. An earlier detached PQ snapshot
+stays unchanged. Checkpoint and close save refreshed indexes. A cold search
+with a stale disk snapshot rebuilds from live data.
+
+If the collection grows substantially or its distribution changes, compare
+recall with an exact scan and call `db.retrain_indexes()` to refit the
+resident models. A one-row training set yields only one centroid per space
+until a refit. Changing index settings can also trigger fresh training.

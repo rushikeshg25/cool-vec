@@ -1,4 +1,6 @@
 """Product quantization with byte codes and asymmetric lookup distances."""
+from copy import copy
+
 import numpy as np
 
 from ..types import DistanceMetric
@@ -14,7 +16,8 @@ class ProductIndex:
     def arrays(self):
         """Only numeric arrays are persisted."""
         books = {f"book{i}": book for i, book in enumerate(self._books)}
-        return {"ids": self._ids, "codes": self._codes, **books}
+        labels, codes = zip(*self._chunks)
+        return {"ids": np.concatenate(labels), "codes": np.concatenate(codes), **books}
 
     @classmethod
     def restore(cls, arrays, ids, metric, stamp):
@@ -23,9 +26,9 @@ class ProductIndex:
         dim = stamp["dim"]
         result = cls.__new__(cls)
         result._dim, result._metric = dim, metric
-        result._ids, result._codes = arrays["ids"], arrays["codes"]
-        if (result._ids.dtype != np.int64 or not np.array_equal(result._ids, ids)
-                or result._codes.dtype != np.uint8 or result._codes.shape != (len(ids), parts)):
+        labels, codes = arrays["ids"], arrays["codes"]
+        if (labels.dtype != np.int64 or not np.array_equal(np.sort(labels), ids)
+                or codes.dtype != np.uint8 or codes.shape != (len(ids), parts)):
             raise ValueError("Invalid PQ labels or codes")
         result._books = []
         for i in range(parts):
@@ -33,9 +36,11 @@ class ProductIndex:
             width = dim // parts + (i < dim % parts)
             if (book.dtype != np.float32 or book.shape != (len(book), width)
                     or not 0 < len(book) <= levels or not np.isfinite(book).all()
-                    or result._codes[:, i].max() >= len(book)):
+                    or codes[:, i].max() >= len(book)):
                 raise ValueError("Invalid PQ subspace")
             result._books.append(book)
+        result._chunks = [(labels[i:i+4096].copy(), codes[i:i+4096].copy())
+                          for i in range(0, len(ids), 4096)]
         return result
 
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -43,22 +48,45 @@ class ProductIndex:
     ):
         self._metric = metric
         self._dim = store.dim
-        self._ids = np.asarray(ids, dtype=np.int64)
         sample = training_rows(store, ids, metric)
         self._books = [train(chunk, levels).astype("f")
                        for chunk in np.array_split(sample, parts, axis=1)]
-        self._codes = np.empty((len(ids), parts), dtype=np.uint8)
-        start = 0
-        for block, rows in blocks(store, ids, metric):
-            for col, chunk in enumerate(np.array_split(rows, parts, axis=1)):
-                self._codes[start:start+len(block), col] = assign(chunk, self._books[col])
-            start += len(block)
+        self._chunks = []
+        self._encode(store, ids)
+
+    def _encode(self, store, ids):
+        for batch, rows in blocks(store, ids, self._metric):
+            labels = np.asarray(batch, dtype=np.int64)
+            codes = np.empty((len(batch), len(self._books)), dtype=np.uint8)
+            for col, chunk in enumerate(np.array_split(rows, len(self._books), axis=1)):
+                codes[:, col] = assign(chunk, self._books[col])
+            if self._chunks and len(self._chunks[-1][0]) + len(batch) <= 4096:
+                tail, old = self._chunks.pop()
+                labels = np.concatenate((tail, labels))
+                codes = np.concatenate((old, codes))
+            self._chunks.append((labels, codes))
+
+    def updated(self, store, added, removed, _metric):
+        """Copy changed blocks only. Detached snapshots retain their visible rows."""
+        # A shallow copy shares the read-only books, never the mutable chunk list.
+        # pylint: disable=protected-access
+        result = copy(self)
+        result._chunks = []
+        for ids, codes in self._chunks:
+            if removed:
+                keep = ~np.isin(ids, removed)
+                if not keep.all():
+                    ids, codes = ids[keep], codes[keep]
+            if len(ids):
+                result._chunks.append((ids, codes))
+        result._encode(store, added)
+        return result
 
     def stats(self):
         """Count actual array payloads, including IDs separately from vector data."""
-        return {"rows": len(self._ids), "parts": len(self._books),
-                "raw_bytes": self._dim * len(self._ids) * 4,
-                "code_bytes": self._codes.nbytes, "id_bytes": self._ids.nbytes,
+        rows = sum(len(ids) for ids, _ in self._chunks)
+        return {"rows": rows, "parts": len(self._books), "raw_bytes": self._dim * rows * 4,
+                "code_bytes": rows * len(self._books), "id_bytes": rows * 8,
                 "book_bytes": sum(book.nbytes for book in self._books)}
 
     def _tables(self, point):
@@ -90,9 +118,7 @@ class ProductIndex:
         tables = self._tables(query_point(query, self._dim, self._metric))
         allowed = set(eligible) if eligible is not None else None
         best = []
-        for start in range(0, len(self._ids), 4096):
-            ids = self._ids[start:start+4096]
-            codes = self._codes[start:start+4096]
+        for ids, codes in self._chunks:
             if allowed is not None:
                 mask = np.fromiter((i in allowed for i in ids), dtype=bool, count=len(ids))
                 ids, codes = ids[mask], codes[mask]

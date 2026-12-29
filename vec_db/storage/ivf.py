@@ -34,11 +34,25 @@ class InvertedFile:
 
     def __init__(self, store, ids, metric, nlist):
         self.centers = train(training_rows(store, ids, metric), nlist)
+        self.postings = self._assign(store, ids, metric)
+
+    def _assign(self, store, ids, metric):
         postings = [[] for _ in self.centers]
         for block, rows in blocks(store, ids, metric):
             for idx, label in zip(block, assign(rows, self.centers)):
                 postings[label].append(idx)
-        self.postings = [np.asarray(group, dtype=np.int64) for group in postings]
+        return [np.asarray(group, dtype=np.int64) for group in postings]
+
+    def updated(self, store, added, removed, metric):
+        """Assign only new rows. Keep the learned partition fixed until retraining."""
+        result = type(self).__new__(type(self))
+        result.centers = self.centers
+        result.postings = []
+        for old, new in zip(self.postings, self._assign(store, added, metric)):
+            if removed:
+                old = old[~np.isin(old, removed)]
+            result.postings.append(np.concatenate((old, new)) if len(new) else old)
+        return result
 
     def candidates(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, point, k, nprobe, eligible, profile

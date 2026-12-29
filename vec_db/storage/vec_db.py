@@ -17,7 +17,7 @@ from .exact import check_k, top_k
 from .clusters import positive, query_point
 from .ivf import InvertedFile
 from .pq import ProductIndex
-from .secondary import load_or_build
+from .secondary import Entry, flush, load_or_build
 from .hnsw_index import HNSWIndex
 from .vec_store import VecStore, serialized, validate_vector
 
@@ -383,15 +383,33 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
                 pass
         return self.exact(query, k, allowed, metric=metric)
 
-    def _snapshot(self, factory, metric, *settings):
-        """Cache a derived index only for one live row set and configuration."""
+    def _snapshot(self, factory, metric, *settings, retrain=False):
+        """Refresh only added and removed rows of a compatible trained index."""
         key = (factory, metric)
-        revision = (self.wal.sequence, frozenset(self.uncommitted), settings)
-        previous, index = self._secondary.get(key, (None, None))
-        if revision != previous:
+        previous = self._secondary.get(key)
+        reuse = previous is not None and previous.settings == settings
+        if reuse and not retrain and previous.current(self):
+            return previous.index
+        hidden = self.deleted | self.uncommitted
+        if len(hidden) == self.count:
+            self._secondary.pop(key, None)
+            return None
+        if retrain:
+            index = factory(self.store, sorted(self._live_ids()), metric, *settings)
+        elif reuse:
+            index = previous.update(self, metric, hidden)
+        else:
             index = load_or_build(self, factory, metric, settings, sorted(self._live_ids()))
-            self._secondary[key] = revision, index
+        self._secondary[key] = Entry(index, settings, self.wal.sequence, self.count, hidden,
+                                     self.uncommitted.copy(), retrain or reuse)
         return index
+
+    @serialized
+    def retrain_indexes(self):
+        """Relearn resident IVF and PQ models after a shift in the data distribution."""
+        for (factory, metric), entry in list(self._secondary.items()):
+            self._snapshot(factory, metric, *entry.settings, retrain=True)
+        flush(self, self._secondary)
 
     @serialized
     def ivf_search(  # pylint: disable=too-many-arguments
@@ -451,6 +469,7 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         self._save_index()
         try:
             self.wal.checkpoint(self.deleted)
+            flush(self, self._secondary)
         except Exception:
             self.close()
             raise
@@ -473,10 +492,14 @@ class VecDB:  # pylint: disable=too-many-instance-attributes
         """Close the storage resources."""
         if hasattr(self, "store"):
             with self.lock:
-                self.closed = True
-                self.hnsw = None
-                self._secondary.clear()
-                self.store.close()
+                try:
+                    if not self.closed and self.owner == os.getpid():
+                        flush(self, self._secondary)
+                finally:
+                    self.closed = True
+                    self.hnsw = None
+                    self._secondary.clear()
+                    self.store.close()
 
     @property
     def count(self) -> int:
