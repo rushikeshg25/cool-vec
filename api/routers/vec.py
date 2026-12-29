@@ -251,7 +251,7 @@ class SearchRequest(BaseModel, extra="forbid"):
     approximate: bool = False
     strategy: Literal["exact", "hnsw", "ivf_flat", "pq"] | None = None
     rerank: int | None = Field(default=None, strict=True, ge=1, le=64)
-    nprobe: int | None = Field(default=None, strict=True, ge=1, le=16)
+    nprobe: Annotated[int, Field(strict=True, ge=1, le=16)] | Literal["auto"] | None = None
     metric: DistanceMetric | None = None
     weights: list[Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]] | None = Field(
         default=None, min_length=1, max_length=65536)

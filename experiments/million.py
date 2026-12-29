@@ -27,6 +27,13 @@ def graph_settings(args):
     return HNSW
 
 
+def ivf_settings(args):
+    """Allow query-dependent probes without changing the trained partition."""
+    if getattr(args, "profile", "baseline") == "recall":
+        return {**IVF, "nprobe": "auto"}
+    return IVF
+
+
 def ingest(db, rng, rows):
     """Time streaming ingest and graph construction, then the final checkpoint."""
     db.hnsw.index.set_num_threads(1)
@@ -83,7 +90,7 @@ def run(args):
                 raise RuntimeError("Unexpected row count after restart")
             db.hnsw.index.set_num_threads(1)
             methods = {"exact": db.exact, "hnsw": db.search,
-                       "ivf_flat": partial(db.ivf_search, **IVF),
+                       "ivf_flat": partial(db.ivf_search, **ivf_settings(args)),
                        "pq": partial(db.pq_search, **PQ)}
             truth = None
             results["search"] = {}
@@ -109,7 +116,8 @@ def main():
         parser.error("expected positive sizes, k <= rows and nonnegative warmup and seed")
     print(json.dumps({
         "config": {**vars(args), "batch": BATCH, "metric": "cosine", "hnsw": graph_settings(args),
-                   "ivf_flat": IVF, "pq": {**PQ, "parts": min(8, args.dim)}},
+                   "ivf_flat": ivf_settings(args),
+                   "pq": {**PQ, "parts": min(8, args.dim)}},
         "system": {"platform": platform.platform(), "cpus": os.cpu_count(),
                    "python": platform.python_version(), "numpy": np.__version__,
                    "hnswlib": version("hnswlib"), "hnsw_threads": 1,

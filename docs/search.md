@@ -82,6 +82,13 @@ vectors supply exact scores within those lists. Probe all lists for an exact
 result. Duplicate samples or small stores can yield fewer than `nlist` lists.
 Pass a dictionary as `profile` to see list and candidate counts.
 
+Use `nprobe="auto"` to adjust the number of lists for each query. The ratio
+of the nearest to median squared centroid distance scales the probe count
+up to half the lists (rounded up), with a minimum of two when available.
+Queries close to a centroid use fewer probes. Sparse filters can still widen
+the search to fill the requested result count. The HTTP API accepts
+`"nprobe":"auto"` too. The benchmark's recall profile uses this option.
+
 Send `"strategy":"ivf_flat","nprobe":2` to `POST /vec/query` with a vector or
 text. The service requests 16 lists. Choose cosine or unweighted Euclidean.
 Lists cover the live store. Ownership and filters apply before ranking.
