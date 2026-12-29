@@ -110,6 +110,9 @@ with the original vectors. This preserves distance units and cutoffs, but
 the shortlist can miss neighbors. Named collections support the same call.
 For `POST /vec/query` choose `"strategy":"pq"` and optionally `"rerank":4`.
 Default training uses up to eight parts and sixteen centers per part.
+Search reuses a lookup buffer while scanning each block. It selects the
+shortlist by estimated distance and row ID, then sorts that shortlist once.
+The reranking limit and the number of bytes per code stay the same.
 
 On embedded stores or named collections, pass `levels=256, refine=True`
 to `pq_search` to use the full range of each byte. Each subspace compares
