@@ -1,13 +1,28 @@
-# Slate Vec DB
+<a name="slate-vec-db"></a>
 
-[![Checks](https://github.com/rushikeshg25/slate-vec-db/actions/workflows/pylint.yml/badge.svg?branch=main)](https://github.com/rushikeshg25/slate-vec-db/actions/workflows/pylint.yml)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB)](pyproject.toml)
+<h1 align="center">
+  <img src="docs/slate.svg" width="100%" alt="Slate Vec DB — Embedded vector search for Python">
+</h1>
 
-Slate Vec DB is an embedded vector database for Python. Store vectors on disk,
-filter by metadata and compare approximate search results with an exact scan.
-Use it directly in a Python process or run the authenticated FastAPI service.
+<p align="center">
+  <a href="https://github.com/rushikeshg25/slate-vec-db/actions/workflows/pylint.yml"><img src="https://github.com/rushikeshg25/slate-vec-db/actions/workflows/pylint.yml/badge.svg?branch=main" alt="Tests and lint on main"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB" alt="Python 3.12 or newer"></a>
+  <a href="docs/storage.md"><img src="https://img.shields.io/badge/platform-Linux-216c69" alt="Platform Linux"></a>
+  <a href="docs/api-demo.md"><img src="https://img.shields.io/badge/API-FastAPI-009688" alt="FastAPI service"></a>
+</p>
 
-[Quickstart](#quickstart) · [Interactive demos](#interactive-demos) · [HTTP API](docs/api-demo.md) · [Storage and recovery](docs/storage.md) · [Benchmarks](docs/benchmarks.md)
+<p align="center">
+  <a href="#quickstart"><strong>Quickstart</strong></a> ·
+  <a href="#interactive-demos">Demos</a> ·
+  <a href="docs/search.md">Search guide</a> ·
+  <a href="docs/collections.md">Collections</a> ·
+  <a href="docs/api-demo.md">HTTP API</a> ·
+  <a href="docs/benchmarks.md">Benchmarks</a>
+</p>
+
+**Slate Vec DB** stores vectors on disk and searches them directly from Python.
+Filter records by metadata, compare approximate results with an exact scan,
+or serve the same engine through an authenticated FastAPI application.
 
 ## Quickstart
 
@@ -70,6 +85,24 @@ distance. Lower distances rank first.
 
 [Search options and examples](docs/search.md) · [Collection operations](docs/collections.md)
 
+## Recall at one million vectors
+
+How many of the ten exact nearest neighbors did each method return?
+Each cell shows **baseline → recall profile** for cosine search on the
+same rows and held-out queries.
+
+| Method | Synthetic · 32D · 10 queries | GloVe · 25D · 50 queries |
+| --- | ---: | ---: |
+| HNSW | 34% → 98% | 90% → 100% |
+| IVF-Flat | 57% → 98% | 94% → 100% |
+| PQ | 26% → 83% | 54.8% → 96.4% |
+
+These small samples illustrate the tradeoff. The recall profile searches
+more of the HNSW graph and adapts IVF probes to the query. It also spends
+more time training PQ codebooks while keeping eight bytes of codes per vector.
+The default settings remain available. [Reproduce the comparison](docs/benchmarks.md#compare-recall-profiles)
+or [inspect the measurements](https://github.com/rushikeshg25/slate-vec-db/pull/140).
+
 ## Interactive demos
 
 Run `make demo` from the checkout. Both demos run locally without credentials.
@@ -113,7 +146,7 @@ reports recall, latency and storage costs for a seeded workload. For a larger
 comparison of exact search, HNSW, IVF-Flat and PQ, run the
 [million-vector benchmark](docs/benchmarks.md#million-vector-comparison).
 
-[Architecture](docs/project-guide/README.md) · [Operations](docs/operations.md) · [Backup and restore](docs/operations.md#offline-backup-and-restore) · [Roadmap](docs/roadmap.md)
+[Architecture](docs/project-guide/README.md) · [Storage and recovery](docs/storage.md) · [Operations](docs/operations.md) · [Backup and restore](docs/operations.md#offline-backup-and-restore) · [Roadmap](docs/roadmap.md)
 
 Previously published on GitHub as `cool-vec`. The `vec_db` Python import,
 v2 file format and existing environment variable names are unchanged.

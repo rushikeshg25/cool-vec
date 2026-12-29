@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="272" viewBox="0 0 1200 272" role="img" aria-labelledby="title desc">
+  <title id="title">Slate Vec DB</title>
+  <desc id="desc">Embedded vector search for Python. Three stacked slates beside a query and its nearest neighbors.</desc>
+  <defs>
+    <linearGradient id="sky">
+      <stop stop-color="#0b1724"/>
+      <stop offset="1" stop-color="#122b39"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop offset=".78" stop-color="#0b1724"/>
+      <stop offset="1" stop-color="#0b1724" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="slate" x2=".9" y2=".85">
+      <stop stop-color="#c5ffed"/>
+      <stop offset="1" stop-color="#4adfc2"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#248d89" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#155268" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.3" fill="#74ceb9" opacity=".28"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1200" height="272" rx="20"/></clipPath>
+    <path id="layer" d="M0 -31 Q4 -33 8 -31 L69 -3 Q76 0 69 4 L8 33 Q4 35 0 33 L-61 4 Q-68 0 -61 -3 Z"/>
+    <g id="point">
+      <circle r="9" fill="#57ebc5" opacity=".16"/>
+      <circle r="4.6" fill="#9cf7da"/>
+    </g>
+    <circle id="far" r="3.5" fill="#6fabc4"/>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="272" fill="url(#sky)"/>
+    <ellipse cx="967" cy="137" rx="380" ry="268" fill="url(#halo)"/>
+    <rect width="1200" height="272" fill="url(#grid)"/>
+    <g transform="translate(938 134) rotate(-20)" fill="none" stroke="#78ecd6">
+      <ellipse rx="94" ry="54" opacity=".52" stroke-dasharray="4 5"/>
+      <ellipse rx="164" ry="93" opacity=".32"/>
+      <ellipse rx="234" ry="135" opacity=".24"/>
+      <ellipse rx="304" ry="178" opacity=".18"/>
+      <ellipse rx="374" ry="222" opacity=".11"/>
+      <path d="M-330 0H330 M0 -180V180" opacity=".24" stroke-dasharray="2 6"/>
+    </g>
+    <g fill="none" stroke="#69a5bb" stroke-width="1.3" opacity=".36">
+      <path d="M642 206 708 164 780 193 854 158 809 104 708 164 729 55 809 104 845 27 906 82 982 48 1074 25 1128 84 1170 57"/>
+      <path d="M707 247 780 193 786 263 889 209 854 158 915 151 889 209 1000 237 1002 162 1090 195 1177 141 1128 84 1046 100 1090 195 1145 254"/>
+      <path d="M1002 162 1046 100 982 48 985 108 M1074 25 1046 100 M729 55 845 27"/>
+    </g>
+    <g>
+      <use xlink:href="#far" x="642" y="206"/><use xlink:href="#far" x="708" y="164"/>
+      <use xlink:href="#far" x="780" y="193"/><use xlink:href="#far" x="809" y="104"/>
+      <use xlink:href="#far" x="729" y="55"/><use xlink:href="#far" x="845" y="27"/>
+      <use xlink:href="#far" x="982" y="48"/><use xlink:href="#far" x="1074" y="25"/>
+      <use xlink:href="#far" x="1128" y="84"/><use xlink:href="#far" x="1170" y="57"/>
+      <use xlink:href="#far" x="707" y="247"/><use xlink:href="#far" x="786" y="263"/>
+      <use xlink:href="#far" x="889" y="209"/><use xlink:href="#far" x="1000" y="237"/>
+      <use xlink:href="#far" x="1090" y="195"/><use xlink:href="#far" x="1177" y="141"/>
+      <use xlink:href="#far" x="1145" y="254"/><use xlink:href="#far" x="1046" y="100"/>
+    </g>
+    <path d="M854 158 938 134 906 82 M915 151 938 134 985 108 M938 134 1002 162"
+          fill="none" stroke="#69eed1" stroke-width="2"/>
+    <use xlink:href="#point" x="854" y="158"/><use xlink:href="#point" x="906" y="82"/>
+    <use xlink:href="#point" x="915" y="151"/><use xlink:href="#point" x="985" y="108"/>
+    <use xlink:href="#point" x="1002" y="162"/>
+    <g transform="translate(938 134)">
+      <circle r="21" fill="#ffbd66" opacity=".15"/>
+      <circle r="13" fill="#153844" stroke="#ffcb85"/>
+      <rect x="-6" y="-6" width="12" height="12" rx="2" transform="rotate(45)" fill="#ffcb85"/>
+    </g>
+
+    <rect width="765" height="272" fill="url(#fade)"/>
+    <g transform="translate(125 134)" stroke="#0c1926" stroke-width="6" stroke-linejoin="round">
+      <use xlink:href="#layer" y="34" fill="#3588b3"/>
+      <use xlink:href="#layer" y="4" fill="#1db69e"/>
+      <use xlink:href="#layer" y="-26" fill="url(#slate)"/>
+      <path d="M-20 -16 4 -27 28 -16" fill="none" stroke="#126b68" stroke-linecap="round"/>
+      <circle cx="4" cy="-27" r="7" fill="#126b68" stroke="none"/>
+    </g>
+    <g font-family="Inter, Arial, Helvetica, sans-serif">
+      <text x="234" y="144" fill="#f2f8ff" font-size="72" font-weight="700" letter-spacing="-3">Slate Vec DB</text>
+      <text x="238" y="193" fill="#afe0dd" font-size="24" letter-spacing=".1">Embedded vector search for Python</text>
+    </g>
+  </g>
+</svg>
