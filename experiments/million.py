@@ -20,6 +20,13 @@ PQ = {"levels": 16, "rerank": 8}
 BATCH = 128
 
 
+def graph_settings(args):
+    """Keep the construction settings fixed for direct recall comparisons."""
+    if getattr(args, "profile", "baseline") == "recall":
+        return {**HNSW, "ef": 3200}
+    return HNSW
+
+
 def ingest(db, rng, rows):
     """Time streaming ingest and graph construction, then the final checkpoint."""
     db.hnsw.index.set_num_threads(1)
@@ -64,7 +71,7 @@ def run(args):
     data_seed, query_seed = np.random.SeedSequence(args.seed).spawn(2)
     queries = np.random.default_rng(query_seed).standard_normal(
         (1 + args.queries + args.warmup, args.dim), dtype=np.float32)
-    options = {"dim": args.dim, "capacity": args.rows, "index_settings": HNSW,
+    options = {"dim": args.dim, "capacity": args.rows, "index_settings": graph_settings(args),
                "checkpoint_every": args.rows + 1, "space": "cosine"}
     with TemporaryDirectory(prefix="slate-bench-") as directory:
         with VecDB(directory, **options) as db:
@@ -95,12 +102,13 @@ def main():
     defaults = {"rows": 1_000_000, "dim": 32, "queries": 10, "warmup": 1, "k": 10, "seed": 42}
     for name, default in defaults.items():
         parser.add_argument("--" + name, type=int, default=default)
+    parser.add_argument("--profile", choices=("baseline", "recall"), default="baseline")
     args = parser.parse_args()
     if (min(args.rows, args.dim, args.queries, args.k) < 1 or args.k > args.rows
             or min(args.seed, args.warmup) < 0):
         parser.error("expected positive sizes, k <= rows and nonnegative warmup and seed")
     print(json.dumps({
-        "config": {**vars(args), "batch": BATCH, "metric": "cosine", "hnsw": HNSW,
+        "config": {**vars(args), "batch": BATCH, "metric": "cosine", "hnsw": graph_settings(args),
                    "ivf_flat": IVF, "pq": {**PQ, "parts": min(8, args.dim)}},
         "system": {"platform": platform.platform(), "cpus": os.cpu_count(),
                    "python": platform.python_version(), "numpy": np.__version__,

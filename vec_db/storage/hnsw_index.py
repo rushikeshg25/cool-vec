@@ -25,8 +25,12 @@ class HNSWIndex:
         self.index = hnswlib.Index(space=space, dim=dim)
         self.index.init_index(max_elements=capacity, M=m, ef_construction=ef_construction)
         self.retired = 0
-        self.ef = ef
+        self.set_ef(ef)
+
+    def set_ef(self, ef):
+        """Apply a search breadth to both the live index and future reloads."""
         self.index.set_ef(ef)
+        self.ef = ef
 
     def add(self, vec: np.ndarray, idx: int):
         """Add a single vector with its associated index to the HNSW index."""

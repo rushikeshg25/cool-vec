@@ -56,6 +56,22 @@ The filtered graph search collects eligible IDs in memory and reranks its
 candidates exactly. Small sets, incompatible metrics and incomplete candidate
 lists fall back to an exact scan.
 
+### Tune HNSW recall
+
+Run `db.tune_hnsw(validation_queries, k=10, target=0.95)` on a representative
+sample during a quiet period. It holds the exclusive lock, computes exact
+neighbors once and tries increasing search breadths (`ef`). It returns the
+measured recall by breadth and keeps the smallest tested value that meets
+the target. If none succeeds, the previous value stays in effect. Pass
+`efforts=[80, 400, 1600, 3200]` to choose the candidates.
+
+Use different queries for the final benchmark. A higher breadth costs more
+query time. To reuse the selection on reopen, pass the chosen `ef` in
+`index_settings` with the same `m` and `ef_construction`. Changing only
+`ef` reuses the stored graph. The million-vector benchmark keeps its original
+settings by default. Its `--profile recall` uses a fixed breadth of 3,200
+without tuning on the measured queries.
+
 ## IVF-Flat
 
 Use `db.ivf_search(query, k=5, nlist=16, nprobe=2)` on a VecDB or named
