@@ -9,6 +9,35 @@ from .exact import check_k
 class ProductIndex:
     """A detached snapshot. No reference to the database or full vectors is retained."""
 
+    kind = "pq"
+
+    def arrays(self):
+        """Only numeric arrays are persisted."""
+        books = {f"book{i}": book for i, book in enumerate(self._books)}
+        return {"ids": self._ids, "codes": self._codes, **books}
+
+    @classmethod
+    def restore(cls, arrays, ids, metric, stamp):
+        """Check every subspace and code before permitting table lookups."""
+        parts, levels = stamp["settings"]
+        dim = stamp["dim"]
+        result = cls.__new__(cls)
+        result._dim, result._metric = dim, metric
+        result._ids, result._codes = arrays["ids"], arrays["codes"]
+        if (result._ids.dtype != np.int64 or not np.array_equal(result._ids, ids)
+                or result._codes.dtype != np.uint8 or result._codes.shape != (len(ids), parts)):
+            raise ValueError("Invalid PQ labels or codes")
+        result._books = []
+        for i in range(parts):
+            book = arrays[f"book{i}"]
+            width = dim // parts + (i < dim % parts)
+            if (book.dtype != np.float32 or book.shape != (len(book), width)
+                    or not 0 < len(book) <= levels or not np.isfinite(book).all()
+                    or result._codes[:, i].max() >= len(book)):
+                raise ValueError("Invalid PQ subspace")
+            result._books.append(book)
+        return result
+
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, store, ids, metric, parts, levels
     ):

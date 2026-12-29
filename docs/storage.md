@@ -120,3 +120,12 @@ before the first. Rebuild time covers the last successful rebuild in this
 process. Reads can wait for an active write or checkpoint.
 
 The [original storage design](archive/storage.md) describes the prototype.
+
+## Secondary index files
+
+The first IVF-Flat or PQ search saves a disposable NumPy archive alongside
+the vectors. Each method keeps one configuration per metric. On reopen the
+first matching search checks the dataset ID, log sequence, row fingerprint,
+settings and live labels before reuse. Missing, damaged or incompatible
+archives cause a rebuild from the live vectors. A failed cache write does
+not fail the search. Keep these files private like the vectors themselves.

@@ -69,8 +69,8 @@ Pass a dictionary as `profile` to see list and candidate counts.
 Send `"strategy":"ivf_flat","nprobe":2` to `POST /vec/query` with a vector or
 text. The service requests 16 lists. Choose cosine or unweighted Euclidean.
 Lists cover the live store. Ownership and filters apply before ranking.
-Building runs under the store lock. The in-memory index is reused until
-a write, visibility change, configuration change or reopen. Use exact search
+Building runs under the store lock. Matching [snapshots](storage.md#secondary-index-files)
+survive a restart. Use exact search
 for write-heavy workloads. Existing `approximate` requests still use HNSW.
 
 ## Product quantization
@@ -90,7 +90,7 @@ nonempty VecDB. An empty store returns `None`. After closing the store,
 estimated distances. The snapshot retains the rows visible when built,
 including any later deleted rows. Keep it private and discard it on changes.
 Live `pq_search` refreshes the snapshot as needed. `index.stats()` reports
-array bytes including separate ID storage. PQ adds an in-memory index
+array bytes including separate ID storage. PQ adds a derived index
 alongside the original files and graph. Small datasets can cost more than
 raw floats once codebooks are included.
 

@@ -93,8 +93,8 @@ implementations use NumPy.
 
 - **Concurrency** — Run one writer process per data directory on a local
   filesystem. Operations on the same handle share a lock.
-- **Index lifetime** — HNSW snapshots persist across restarts. IVF-Flat and
-  PQ build in memory on demand and refresh after writes. Live PQ searches keep
+- **Index lifetime** — HNSW, IVF-Flat and PQ support persistent snapshots.
+  IVF-Flat and PQ load on demand and refresh after writes. Live PQ searches keep
   the original vectors for rescoring.
 - **HTTP service** — FastAPI pairs a vector directory with a SQL database
   for accounts and record ownership. Follow the [authenticated example](docs/api-demo.md)

@@ -238,3 +238,6 @@ binary.db-*
 **/collections/*/*/current.json.tmp
 !/tests/fixtures/**
 metadata.enc
+
+secondary-*.npz
+secondary-*.npz.tmp
