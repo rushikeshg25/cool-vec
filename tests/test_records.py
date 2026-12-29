@@ -124,3 +124,28 @@ def test_query_rule(tmp_path):
             assert method([0, 0], 1)[0]["id"] == "b"
         assert docs.query([0, 0], 1, metric=DistanceMetric.MANHATTAN,
                           where={"tag": "veg"})[0]["id"] == "b"
+
+
+@pytest.mark.parametrize("method", ["ivf_search", "pq_search"])
+def test_candidate_keys(tmp_path, method):
+    """A public ID filter follows records across replacement and compaction."""
+    catalog = Catalog(tmp_path, owner="a")
+    with catalog.create("notes", dim=2) as docs:
+        docs.add([1, 0], record_id=1)
+        docs.add([0, 1], record_id=0)
+        docs.add([1, 1], record_id="1")
+        search = getattr(docs, method)
+        assert search([1, 0], eligible=[1]) == [{"id": 1, "distance": 0.0}]
+        assert search([0, 1], eligible=["1"])[0]["id"] == "1"
+        docs.replace(1, [-1, 0])
+        docs.delete(0)
+        assert not search([1, 0], eligible=[0, "missing"])
+        assert search([1, 0], eligible=[1]) == [{"id": 1, "distance": 2.0}]
+    catalog.compact("notes")
+    with catalog.open("notes") as docs:
+        search = getattr(docs, method)
+        keys = iter(["missing"] * 256 + [1, 1])
+        assert search([-1, 0], eligible=keys) == [{"id": 1, "distance": 0.0}]
+        assert not search([1, 0], eligible=[])
+        with pytest.raises(ValueError):
+            search([1, 0], eligible=[True])

@@ -260,15 +260,26 @@ class Collection:
         """Return public IDs in approximate ranking order."""
         return self._results(self.engine.search(vector, k, metric=metric, weights=weights))
 
-    @serialized
-    def pq_search(self, vector, k=5, **options):
-        """Rerank quantized candidates and return public IDs."""
-        return self._results(self.engine.pq_search(vector, k, **options))
+    def _slots(self, ids):
+        """Resolve typed public IDs under the collection lock in bounded SQL queries."""
+        for group in batched(map(key_for, ids), 256):
+            marks = ",".join("?" for _ in group)
+            rows = self.sql.execute(
+                f"SELECT slot FROM records WHERE slot IS NOT NULL AND key IN ({marks})", group)
+            for slot, in rows:
+                yield slot
 
     @serialized
-    def ivf_search(self, vector, k=5, **options):
+    def pq_search(self, vector, k=5, *, eligible=None, **options):
+        """Rerank quantized candidates and return public IDs."""
+        slots = None if eligible is None else self._slots(eligible)
+        return self._results(self.engine.pq_search(vector, k, slots, **options))
+
+    @serialized
+    def ivf_search(self, vector, k=5, *, eligible=None, **options):
         """Search the collection's inverted lists and return logical IDs."""
-        return self._results(self.engine.ivf_search(vector, k, **options))
+        slots = None if eligible is None else self._slots(eligible)
+        return self._results(self.engine.ivf_search(vector, k, slots, **options))
 
     @serialized
     def exact(self, vector, k=5, *, metric=None, weights=None):
