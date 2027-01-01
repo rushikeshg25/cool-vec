@@ -1,105 +1,168 @@
-> Historical note from the original prototype. Use the [current tour](README.md) for v2.
+[Docs](../README.md) / [Project guide](README.md)
 
-# Decisions
+# 5. How a search can miss the nearest neighbor
 
-These are interpretations of choices visible in the inspected code, not a reconstruction of the author's intent. Each item separates observed behavior from inferred rationale. Proposed changes belong in the [roadmap](../roadmap.md), not in the description of the current system.
+**Choose what “close” means first. Then decide how much work to spend
+finding it.** A distance rule is a **metric**. A method such as IVF-Flat
+chooses which rows get scored. Changing either choice can change the winner,
+for different reasons.
 
-## Separate numerical data from SQL metadata
+## First choose a metric
 
-- **What:** Raw vectors live in a custom file, search state in hnswlib, and accounts/text in SQL.
-- **Evidence:** [VecDB construction](../../vec_db/storage/vec_db.py#L26) creates the two numerical stores; the [add route](../../api/routers/vec.py#L32) separately commits a Metadata row defined in [models.py:18](../../vec_db/models.py#L18).
-- **Why, apparently:** Inferred: keep vector access mechanically simple while using relational storage for account and text queries. The older [storage plan](../storage.md#L166) explicitly places text and ownership outside the vector file.
-- **Tradeoff:** Each store has a narrow role, but there is no transaction spanning them. Deletion, recovery, and authorization must coordinate data that cannot be joined or committed together by SQL alone.
-- **Confidence:** Separation is confirmed by code and design notes; the full rationale is inferred.
+Imagine the request `[2, 1]` and two possible drinks, A `[4, 2]` and
+B `[2, 2]`. A has the requested proportions at twice the intensity.
+B is closer to the requested ratings.
 
-## Use fixed-capacity memory-mapped storage
+| Rule | Distance to A | Distance to B | Winner |
+| --- | ---: | ---: | --- |
+| Euclidean, straight-line gap | √5 | 1 | B |
+| Cosine, difference in direction | 0 | about 0.0513 | A |
+| Negative dot product, reward large aligned values | −10 | −6 | A |
 
-- **What:** A 36-byte header precedes a contiguous NumPy float32 array sized to capacity. A single-vector read returns a view into the mapping.
-- **Evidence:** [File creation](../../vec_db/storage/vec_store.py#L34), [mapped array](../../vec_db/storage/vec_store.py#L99), [get and get_batch](../../vec_db/storage/vec_store.py#L131).
-- **Why, apparently:** Confirmed in class/comments: memory mapping supports zero-copy reads and arithmetic slot access. Pre-sizing avoids resizing the mapping on each append.
-- **Tradeoff:** Capacity is a hard limit, records cannot vary in dimension, and returned views are tied to the store's lifetime and are writable. Batch selection uses NumPy advanced indexing, so the single-row zero-copy claim should not be generalized to every read.
-- **Confidence:** Mechanism and intent are supported by comments/code; operational performance has not been benchmarked here.
+These are all exact answers. Divide the dot product by the product of
+the two vector lengths to get cosine **similarity**. Subtract the similarity
+from 1 to get cosine **distance**. For B this gives `1 − 6 / √40 ≈ 0.0513`.
+A points in exactly the requested direction, so its distance is zero
+even though both ratings doubled. See [all seven scoring rules](../search.md#metrics).
 
-## Reuse physical slots as record IDs and graph labels
+## Hold the metric fixed and change the search
 
-- **What:** Append returns the previous count, and that integer becomes the HNSW label and SQL `vec_id`.
-- **Evidence:** [Slot allocation](../../vec_db/storage/vec_store.py#L119), [graph insertion](../../vec_db/storage/vec_db.py#L39), [metadata insertion](../../api/routers/vec.py#L35).
-- **Why, apparently:** Inferred: eliminate an ID-to-location mapping and make direct lookup cheap.
-- **Tradeoff:** Moving records during compaction would require preserving or translating references. Deleting only SQL metadata does not invalidate a physical ID, and SQL does not enforce uniqueness or existence of the referenced slot.
-- **Confidence:** ID behavior is confirmed; motivation is inferred.
+Use one dimension so every distance is a gap on a number line. Six
+records have values `0, 0, 0, 4, 6, 10`. Slots 0 through 2 have the same
+value and different IDs. The query is **4.75**. Slot 3, with value 4,
+wins by a distance of 0.75. Slot 4, with value 6, is 1.25 away.
 
-## Delegate approximate search to hnswlib
+Run this experiment after [setup](../README.md#set-up-once). The small
+settings deliberately expose how the shortcuts work.
 
-- **What:** `HNSWIndex` wraps native index creation, insertion, query, and save/load; the graph algorithm is not implemented in this repository.
-- **Evidence:** [hnsw_index.py:8](../../vec_db/storage/hnsw_index.py#L8), [constructor defaults](../../vec_db/storage/hnsw_index.py#L11).
-- **Why, apparently:** Inferred: obtain approximate search without implementing graph construction and traversal.
-- **Tradeoff:** Runtime behavior, binary compatibility, and native build requirements depend on a package whose version is currently undeclared. Application code sets query `ef` before loading, but does not explicitly reapply it after load; the effective behavior should be verified against the chosen library version.
-- **Confidence:** Delegation is confirmed; rationale and reload behavior beyond the wrapper are not established by this repository.
+```sh
+uv run --frozen python - <<'PY'
+from tempfile import TemporaryDirectory
+from vec_db import VecDB
 
-## Save the full index synchronously on every addition
+with TemporaryDirectory() as root:
+    with VecDB(root, dim=1, space="l2", capacity=6) as db:
+        db.add_batch([[0], [0], [0], [4], [6], [10]])
+        q = [4.75]
+        print("exact", db.exact(q, k=1))
+        for probes in (1, 2):
+            profile = {}
+            hits = db.ivf_search(q, k=1, nlist=2, nprobe=probes, profile=profile)
+            print("IVF", probes, hits, profile["candidates"])
+        for size in (1, 4):
+            hits = db.pq_search(q, k=1, levels=1, rerank=size)
+            print("PQ", size, hits)
+PY
+```
 
-- **What:** `VecDB.add` writes a slot, mutates HNSW, and saves the graph before returning.
-- **Evidence:** [vec_db.py:39](../../vec_db/storage/vec_db.py#L39), [save_index call](../../vec_db/storage/hnsw_index.py#L44).
-- **Why, apparently:** Inferred: keep persistence simple and avoid a background checkpoint worker.
-- **Tradeoff:** The write cost includes a graph save on every insert. Saving directly to the final path has no atomic replacement protocol, and an error after the slot write leaves partial state. The SQL transaction is still a separate later step.
-- **Confidence:** Ordering is confirmed; motivation is inferred. Crash behavior was not exercised.
+```text
+exact [{'id': 3, 'distance': 0.75}]
+IVF 1 [{'id': 4, 'distance': 1.25}] 2
+IVF 2 [{'id': 3, 'distance': 0.75}] 6
+PQ 1 [{'id': 0, 'distance': 4.75}]
+PQ 4 [{'id': 3, 'distance': 0.75}]
+```
 
-## Select one embedding provider at startup
+### IVF-Flat can look in the wrong group
 
-- **What:** Presence of a Gemini key selects the external provider; otherwise the app constructs a 3072-dimensional deterministic hash-based provider.
-- **Evidence:** [main.py:9](../../main.py#L9), [local generation](../../vec_db/embeddings.py#L24), [Gemini call](../../vec_db/embeddings.py#L49).
-- **Why, apparently:** Inferred: let a local demo run without external embedding credentials.
-- **Tradeoff:** Hash vectors do not encode semantic similarity. Provider changes can mix incompatible vector spaces in the same dimension-compatible file; no embedding identity is stored in the header. A Gemini request failure does not trigger local fallback.
-- **Confidence:** Selection and generation are confirmed; intended use as a demo fallback is inferred.
+An **inverted file** maps a group to a list of row numbers. The engine
+learns groups using **k-means**. It assigns rows to their nearest center,
+replaces each center with the mean of its assigned rows and repeats.
+The fitted groups here are easy to check.
 
-## Separate exact-distance preferences from approximate search
+| Values in group | Mean, called the centroid | Gap from 4.75 to centroid |
+| --- | ---: | ---: |
+| 0, 0, 0, 4 | 1 | 3.75 |
+| 6, 10 | 8 | 3.25 |
 
-- **What:** The distance endpoint reads the user's metric, while the application constructs VecDB with its default cosine HNSW space.
-- **Evidence:** [vec.py:73](../../api/routers/vec.py#L73), [distance.py:14](../../vec_db/distance.py#L14), [main.py:14](../../main.py#L14), [VecDB default](../../vec_db/storage/vec_db.py#L19).
-- **Why, apparently:** Inferred: support exploratory pairwise distance calculations without maintaining several indexes.
-- **Tradeoff:** A user's preferred metric does not change neighbor ranking. No current user endpoint exposes preference updates, despite the field existing in the model.
-- **Confidence:** Behavior is confirmed; rationale is inferred.
+The nearest **center** is 8. With one probe, the engine checks the two
+rows in that group. It has enough rows to fill `k=1`, so it stops. The
+nearest **row** is across the boundary in the other group. Probing both
+lists checks all six rows and finds slot 3. The final number on each
+IVF output line counts the original rows scored.
 
-## Share resources through module globals and app state
+### Product quantization can give different rows the same code
 
-- **What:** SQL's singleton is constructed during import; main creates a shared embedder/VecDB and puts them on `app.state` for route dependencies.
-- **Evidence:** [database.py:34](../../vec_db/database.py#L34), [main.py:14](../../main.py#L14), [main.py:37](../../main.py#L37), [route dependencies](../../api/routers/vec.py#L15).
-- **Why, apparently:** Inferred: avoid rebuilding heavyweight resources for every request.
-- **Tradeoff:** Importing even a storage submodule first executes the parent package, so the storage package is coupled to SQL configuration and other imports. Multiple server workers would have separate resource instances, while requests in one process can share mutable state without application-level synchronization.
-- **Confidence:** Resource placement is confirmed; motivation is inferred.
+**Product quantization (PQ)** splits a vector into parts. Each part gets a
+small table of representative values called a **codebook**. A row stores
+the number of the closest entry for each part. A query can look up scores
+for those codes before fetching the original rows.
 
-## Use a two-stage non-root container
+Here we have one part and deliberately allow only one entry. Every row
+gets the same code. The estimates tie, so the lowest slot enters a
+one-row shortlist. Its exact score is 4.75. With `rerank=4` and `k=1`,
+slots 0 through 3 enter the shortlist. Rescoring the originals now finds
+the winner. Raising `levels` can also make the estimates more informative.
 
-- **What:** Build with a compiler toolchain, then copy the environment into a runtime stage with libstdc++, a non-root user, and a persistent data directory.
-- **Evidence:** [Dockerfile:6](../../Dockerfile#L6), [Dockerfile:40](../../Dockerfile#L40), [Dockerfile:63](../../Dockerfile#L63).
-- **Why, apparently:** Comments explicitly distinguish build requirements from a minimal runtime and identify hnswlib's native requirements.
-- **Tradeoff:** The image still depends on external PostgreSQL and environment injection. The `/docs` health check checks HTTP responsiveness, not consistency of SQL rows, vector slots, and graph state. Latest uv and an unpinned image digest also leave some build inputs mutable.
-- **Confidence:** Intent is documented in Dockerfile comments; actual image execution was not verified for this guide.
+### HNSW can follow a different route
 
-## Gotchas
+A **Hierarchical Navigable Small World** graph links nearby rows. A search
+uses sparse upper layers to move far and denser lower layers to explore a
+neighborhood. It keeps promising alternatives as it goes. With a narrow
+search it can stop before reaching the best row.
 
-| Trap | Actual behavior and evidence |
-| --- | --- |
-| Fresh dependency installation does not supply every import | NumPy and hnswlib are imported by [storage](../../vec_db/storage/hnsw_index.py#L5), but absent from the [manifest](../../pyproject.toml#L7). |
-| A `.env` file alone may not get the app through import | The package imports the [database singleton](../../vec_db/__init__.py#L5) before calling dotenv; [database.py:18](../../vec_db/database.py#L18) already requires `DB_URI`. |
-| The storage plan has the wrong binary offsets for current files | [docs/storage.md:23](../storage.md#L23) describes 32 bytes and different magic; [vec_store.py:8](../../vec_db/storage/vec_store.py#L8) and [header encoding](../../vec_db/storage/vec_store.py#L68) implement 36 bytes. |
-| A deleted index does not automatically rebuild | The old [plan](../storage.md#L17) describes rebuildability, but [startup](../../vec_db/storage/vec_db.py#L33) simply leaves a fresh empty graph when the file is absent. |
-| The old crash-safety advice is not a write-ahead log | [storage.md:130](../storage.md#L130) suggests publishing the count before vector data. A count alone cannot replay data and can expose an unwritten slot; the [actual append path](../../vec_db/storage/vec_store.py#L119) has no WAL or cross-store recovery protocol. |
-| The header update and mapping flush are different IO paths | [add](../../vec_db/storage/vec_store.py#L125) writes the count through a buffered file object and then flushes mmap; it does not explicitly flush that file buffer there. Do not infer acknowledged-write durability from the `flush` name alone. |
-| Delete is metadata deletion, not vector deletion | [The handler](../../api/routers/vec.py#L41) only deletes one matching SQL row. No tombstone marks the binary slot or HNSW label inactive. |
-| Authentication is not complete vector isolation | [Similarity](../../api/routers/vec.py#L91) returns global result IDs/distances even when the caller's text lookup has no match. [Distance](../../api/routers/vec.py#L67) reads requested slots without ownership checks. |
-| Sessions are not explicitly closed by dependency teardown | [get_session](../../vec_db/database.py#L29) returns a Session directly; no generator/finally closes it, and handlers do not close it. |
-| The Postman collection is not a comprehensive test suite | [Login's script](../postman_collection.json#L38) captures a token; the [vector examples](../postman_collection.json#L87) cover add/delete/distance but omit similarity and contain no substantive assertions. |
-| `make test` depends on files not in the checkout | [Makefile:21](../../Makefile#L21) references two `/tmp` scripts. Neither tracked CI workflow runs a behavioral suite. |
-| Maintenance commands can desynchronize stores | [make clean](../../Makefile#L23) removes local numerical files without SQL rows; [make migrate](../../Makefile#L27) drops metadata without resetting numerical files. These are destructive reset commands, not coordinated migrations. |
-| Console-script declarations are not the working Make recipes | [pyproject.toml:19](../../pyproject.toml#L19) contains shell-like values, and its init entry refers to a callable absent from [main.py](../../main.py#L1). Follow the [Makefile](../../Makefile#L4) when tracing actual commands. |
-| An empty string behaves differently across providers | [Local embedding](../../vec_db/embeddings.py#L31) returns a zero vector, while [Gemini provider](../../vec_db/embeddings.py#L49) returns an empty list, which fails the store's [shape check](../../vec_db/storage/vec_store.py#L115). |
-| Import-time authentication defaults are development-oriented | [auth.py:12](../../api/auth.py#L12) contains a development signing fallback and a 3000-minute default token lifetime. Provide explicit deployment settings; no fallback secret value is reproduced here. |
+Imagine a single layer with four rows. The numbers in parentheses are
+their distances to the query. Start at slot 0. An edge means the search
+can move between those two slots.
 
-## Conventions
+```text
+slot 1 (0.20) ── slot 0 (1.00) ── slot 2 (0.30) ── slot 3 (0.05)
+```
 
-- Modules, classes, and most methods have docstrings and type hints; targeted Pylint suppressions appear near code that needs them. Examples: [VecStore](../../vec_db/storage/vec_store.py#L15) and [HNSWIndex](../../vec_db/storage/hnsw_index.py#L11). CI lints tracked Python files via [pylint.yml:23](../../.github/workflows/pylint.yml#L23).
-- Routers use explicit prefixes, dependency injection, and Pydantic body models: [user.py:9](../../api/routers/user.py#L9), [vec.py:9](../../api/routers/vec.py#L9). Most handlers are synchronous; the authentication dependency is async while still performing a synchronous SQL lookup: [auth.py:34](../../api/auth.py#L34).
-- The package facade centralizes imports and aliases `get_db`/`init_db` to singleton methods: [vec_db/__init__.py:13](../../vec_db/__init__.py#L13). Follow that import path when investigating side effects, rather than assuming an imported class is independent.
+- Keep only one promising row. Slot 1 beats slot 2, so the search explores
+  slot 1. Its only link goes back to the start. Slot 3 stays undiscovered.
+- Keep two. The search can also explore slot 2. From there it discovers
+  slot 3, the closest row in the entire graph.
 
-Unresolved intent and unverified runtime details are collected in the [index's open questions](README.md#open-questions).
+You can run this exact step with the repository's [experimental Python
+graph](../../experiments/graph.py). We supply the links and distances
+to isolate the traversal. The live engine uses `hnswlib` and builds its
+own multilayer graph from the inserted vectors.
+
+```sh
+uv run --frozen python - <<'PY'
+from experiments.graph import Layer
+
+layer = Layer()
+layer.links = {0: {1, 2}, 1: {0}, 2: {0, 3}, 3: {2}}
+distances = [1.0, 0.2, 0.3, 0.05]
+for breadth in (1, 2):
+    best = layer.search(0, lambda slot: distances[slot], breadth)
+    distance, slot = best[0]
+    print("breadth", breadth, "winner", slot, "distance", distance)
+PY
+```
+
+```text
+breadth 1 winner 1 distance 0.2
+breadth 2 winner 3 distance 0.05
+```
+
+In the engine, `ef` controls search breadth. It is separate from the
+requested result count `k`. Try [Compare searches](../playground.md#try-flavor-lab) on the larger recipe
+dataset. Tiny datasets can make both settings look perfect.
+
+## Measure the cost of a miss
+
+If the exact top three IDs are `[3, 4, 0]` and another search returns
+`[4, 3, 5]`, they share two IDs. **Recall@3** is `2 / 3`, about 67%.
+This measure ignores ordering. In the experiment above, the first IVF
+and PQ runs each have recall@1 of zero. Both wider runs reach 100% on
+this one query.
+
+For your own data, hold the vectors, metric, filters and `k` fixed. Set aside
+queries that you did not use to tune the index. Compare each result with
+an exact scan, then measure the time and memory each method needs.
+Check whether ties at the last place explain a difference in IDs.
+
+| Start with | When it makes sense | Measure before changing it |
+| --- | --- | --- |
+| Exact | Small eligible sets, strict results or a reference answer | Time per query as eligible rows grow |
+| HNSW | Frequent queries with room for a graph in RAM | Recall and latency at different `ef` values |
+| IVF-Flat | Nearby groups contain most of the useful rows | Lists probed and candidates scored |
+| PQ | Scanning compact codes could reduce work on the originals | Recall, shortlist size, codebook cost and first-query time |
+
+For the live engine, PQ adds a derived index alongside the original
+vectors. A small code size alone cannot tell you the total storage cost.
+
+[Previous · Tools and text vectors](04-tech-stack.md) · [Run a benchmark](../benchmarks.md) · [All docs](../README.md)

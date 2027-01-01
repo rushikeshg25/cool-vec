@@ -1,30 +1,39 @@
-# Slate Vec DB project tour
+[All documentation](../README.md)
 
-Start with [Flavor Lab](../playground.md#try-flavor-lab) for a visual search or
-[run the HTTP example](../api-demo.md) for the authenticated path.
+# Inside Slate Vec DB
 
-1. [main.py](../../main.py) selects the 3072-dimensional Gemini or demo
-   provider on import. The FastAPI lifespan opens the SQL-paired store and
-   checkpoints on a clean shutdown. The demo fixture is deterministic random
-   data. [Flavor Lab](../../playground/flavors.py) uses four visible ratings
-   and the embedded database. [Orbit](../playground.md#try-orbit) uses a
-   separate word-weighting encoder in a disposable index.
-2. [Service startup](../../api/service_store.py) checks dataset identity and
-   [reconciles SQL](../../api/routers/vec.py) before graph restoration.
-   Readiness checks SQL binding and local writer availability.
-3. [HTTP operations](../../api/routers/vec.py) use authenticated numeric
-   slots. Embedding runs outside the SQL transaction. A write commits its
-   text, owner and optional receipt together. Searches filter by owner before
-   ranking. Exact is the default. An approximate query can request filtered
-   HNSW candidates followed by exact scoring. IVF-Flat and product
-   quantization also support owner filters. The [binary API](../../api/routers/binary.py)
-   stores packed bits in SQL and searches the caller's rows by bit width.
-4. [VecDB](../../vec_db/storage/vec_db.py) coordinates the [log](../../vec_db/storage/wal.py),
-   [segments](../../vec_db/storage/segments.py), [exact scan](../../vec_db/storage/exact.py)
-   and HNSW graph. See the [file inventory](../storage.md).
-5. [Catalog](../../vec_db/catalog.py) isolates named collections by a trusted
-   owner supplied by the embedding application. [Collection](../../vec_db/records.py)
-   adds typed public keys, JSON filters, replacement, pages and batch reads.
-   Compaction relocates physical slots. These APIs are embedded only.
+The shortest route through the code is a single question. How does
+`drinks.query([6, 7], k=1, where={"iced": True})` return `lemonade`?
 
-The numbered files alongside this guide are archived design notes.
+First the collection looks up which records qualify. The engine reads
+those vectors and ranks them by distance. The collection turns the winning
+row number back into a drink name. The chapters below build each part of
+that explanation from a runnable example.
+
+## Reading path
+
+| Chapter | Question | Try it |
+| --- | --- | --- |
+| [0. First search](00-first-search.md) | What do the numbers mean? | Change the cutoff and predict the answer. |
+| [1. Architecture](01-architecture.md) | Where do the name, ratings and filter live? | Match the three records to their physical slots. |
+| [2. Record lifecycle](02-flow.md) | How can an ID survive a replacement or restart? | Measure live records and free slots before and after compaction. |
+| [3. Source map](03-structure.md) | Which function makes each decision? | Follow one query and run the tests that protect it. |
+| [4. Technology](04-tech-stack.md) | Where do text vectors come from? How do the bytes get read? | Encode a tiny corpus locally and search it. |
+| [5. Search tradeoffs](05-decisions.md) | When can an index give the wrong neighbor? | Reproduce two misses and recover the exact winner. |
+
+Run the examples from the repository root after [setup](../README.md#set-up-once).
+Each example creates its own data. There is no need to keep a Python session
+open as you move between chapters.
+
+## After the tour
+
+- **Build a Python application.** Start with [collections](../collections.md),
+  then choose a [metric and search method](../search.md).
+- **Build a client.** Follow the [authenticated HTTP demo](../api-demo.md).
+  The service has its own numeric IDs and owner checks.
+- **Maintain a store.** Read [storage and recovery](../storage.md) before
+  [backup and restore](../operations.md#offline-backup-and-restore).
+- **Evaluate a change.** Run the [small benchmark](../benchmarks.md)
+  and inspect [paging behavior](../paging.md) before scaling up.
+
+The [historical notes](../archive/README.md) describe the earlier prototype.
