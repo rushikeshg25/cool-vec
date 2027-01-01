@@ -19,9 +19,11 @@ B is closer to the requested ratings.
 | Cosine, difference in direction | 0 | about 0.0513 | A |
 | Negative dot product, reward large aligned values | −10 | −6 | A |
 
-These are all exact answers. Cosine divides the dot product by the two
-vector lengths, removing intensity. If intensity matters, that choice can
-hide an important difference. See [all seven scoring rules](../search.md#metrics).
+These are all exact answers. Divide the dot product by the product of
+the two vector lengths to get cosine **similarity**. Subtract the similarity
+from 1 to get cosine **distance**. For B this gives `1 − 6 / √40 ≈ 0.0513`.
+A points in exactly the requested direction, so its distance is zero
+even though both ratings doubled. See [all seven scoring rules](../search.md#metrics).
 
 ## Hold the metric fixed and change the search
 

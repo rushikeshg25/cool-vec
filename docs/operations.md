@@ -75,14 +75,44 @@ startup. The service checks the dataset ID before recovery and reconciliation.
 If either side is missing, restore the matching backup. Never point an
 existing service at an unrelated empty database to reinitialize it.
 
-For a legacy pair, stop writers, verify both backups and adopt the older
-log first if needed. Independently verify the directory and SQL contents
-belong together. Obtain the ID from the verified copy with
-`uv run --frozen python -c 'from pathlib import Path; from vec_db.storage.wal import position; print(position(Path("data/wal.json"))[5]["id"])'`.
-With DB_URI configured for that pair, run
-`uv run --frozen python -m api.service_store ./data --verified-id <id>` once.
-This also covers an interrupted first initialization with a complete
+### Bind a verified legacy pair
+
+Use this procedure only when SQL has no dataset binding. Stop writers,
+back up both stores and [adopt the older log](storage.md#adopting-older-write-ahead-logs)
+first if needed. Independently verify that the vector directory and SQL
+records belong together. Reading the ID from a directory alone cannot
+establish ownership.
+
+Configure the service's `DB_URI` and `SECRET_KEY` as in
+[Configuration](#configuration). The pairing command imports the
+authentication module, which requires that key. Check that the service
+directory contains `embedding.json` and `wal.json`. The SQL schema must
+already contain the `users` and `metadata` tables.
+
+Set `store` below to the verified vector directory. Read its dataset ID.
+
+```sh
+store=./data
+uv run --frozen python - "$store" <<'PY'
+import sys
+from pathlib import Path
+from vec_db.storage.wal import position
+
+print(position(Path(sys.argv[1]) / "wal.json")[5]["id"])
+PY
+```
+
+In the same terminal, replace `PASTE_VERIFIED_ID` with the checked ID.
+Run the command once. A successful run prints `Verified dataset binding`.
+
+```sh
+uv run --frozen python -m api.service_store "$store" --verified-id PASTE_VERIFIED_ID
+```
+
+This can also finish an interrupted first initialization with a complete
 vector store and empty service tables. It cannot replace an existing binding.
+
+### Standalone stores
 
 Fresh standalone stores default to cosine. Reopening without `space` uses the
 metric in the WAL position. Supply the original metric explicitly to adopt

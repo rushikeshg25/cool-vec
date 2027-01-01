@@ -24,15 +24,15 @@ the same point.
 
 ```text
 acidity
-  8 |                   L  lemonade (6, 8)
-  7 |                   Q  query and cider (6, 7)
+  8 |                       L  lemonade (6, 8)
+  7 |                       Q  query and cider (6, 7)
   6 |
   5 |
   4 |
   3 |
   2 |
   1 |       T  tea (2, 1)
-  0 +-----------------------
+  0 +------------------------
     0   1   2   3   4   5   6  sweetness
 ```
 
@@ -106,7 +106,7 @@ Before running each edit, predict what will print. Change just the last
 | Try | What to look for |
 | --- | --- |
 | `print(drinks.query(q, k=2, where={"iced": True}, max_distance=1))` | Lemonade sits exactly on the cutoff and stays in the result. |
-| `print(drinks.query([2, 2], k=1))` | Tea now wins by a distance of 1. Only the query changed. |
+| `print(drinks.query([2, 2], k=1))` | Compare with the third output line. Moving the query from `[6, 7]` to `[2, 2]` makes tea the nearest drink at distance 1. |
 | `print(drinks.query(q, k=5, where={"iced": 1}))` | The result is empty. The filter distinguishes JSON numbers from booleans. |
 
 For this dataset we chose the features by hand. For text, an **encoder**

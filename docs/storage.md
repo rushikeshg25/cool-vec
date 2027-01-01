@@ -69,7 +69,7 @@ empty location and verify the dataset ID and owner mappings before cutover.
 | File | Role |
 | --- | --- |
 | `vectors.bin` | Required first segment and exclusive lock. Each segment has a 40-byte little-endian header, capacity × dimension float32 elements and one CRC32 per slot. See the [header table](#header-anatomy). |
-| `segments.json`, `part-*.bin` | Required after growth. The manifest gives segment order and width. Physical slots never shift on deletion. |
+| `segments.json`, `part-*.bin` | Enabling growth creates the manifest even before a second segment exists. Keep it and every part it lists. The manifest records segment order and width. |
 | `wal.json` | Required record of the dataset ID, metric, checkpoint digest, committed sequence, byte boundary and row count. A checksum protects these fields. |
 | `redo-<base>.log` | Required when the committed byte boundary is nonzero. Only complete committed frames replay. |
 | `deleted-<base>.json` | Required when the checkpoint base is nonzero. Preserve legacy deleted.json if present. |
@@ -164,8 +164,10 @@ See the [interrupted insert cases](project-guide/02-flow.md#what-if-a-write-stop
 for the difference between the log commit and the collection commit.
 
 VecDB synchronizes checksummed, sequenced frames in a redo log before publishing
-the committed byte offset in wal.json. That publication commits an embedded
-insert, deletion or copy-on-write replacement (which returns a new slot).
+the committed byte offset in `wal.json`. In raw `VecDB`, that publication
+commits the insert, deletion or copy-on-write replacement. A raw replacement
+returns a new slot. A named collection commits its public ID mapping
+separately in SQLite and keeps the original public ID.
 Recovery reuses identical rows, appends missing rows and restores tombstones.
 Only a tail beyond the committed offset may be discarded. Corrupt committed
 frames or primary data require operator recovery. A failed write after publication
