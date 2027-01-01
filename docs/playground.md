@@ -1,14 +1,28 @@
+[Docs](README.md) / [Search methods](project-guide/05-decisions.md)
+
 # Interactive demos
+
+Use **Flavor Lab** to see why a distance changes. Use **Orbit** to see
+where text vectors come from. Both use temporary data. They run separately
+from the [authenticated service](api-demo.md) and leave its records alone.
+
+After [setup](README.md#set-up-once), start both demos from the repository
+root with `make demo`. Keep the terminal open. Press Ctrl+C there when done.
 
 ## Try Flavor Lab
 
-Run `make demo` with uv installed, then open [Flavor Lab](http://127.0.0.1:8787).
+Open [Flavor Lab](http://127.0.0.1:8787).
 No SQL service, sign-in, model download or API key is required. Each dish
 has four sample ratings from 0 to 10. The photos are generated illustrations.
 Slate Vec DB searches the ratings for heat, sweetness, tang and crunch.
 
+Read the four positions as `[heat, sweetness, tang, crunch]`. A point
+in this four-dimensional space is just a dish with four ratings.
+
 1. Start with `[7, 4, 3, 8]`. The nearest dish is Korean fried chicken.
    Select **See the math** to check the distance of √2.
+   The dish has `[8, 5, 3, 8]`. Only heat and sweetness differ. The
+   straight-line gap is √(1² + 1² + 0² + 0²).
 2. Lower Crunch from 8 to 2. Chili ramen moves to first place.
    Click any menu result to compare it with your preferences.
 3. Try `[4, 4, 3, 8]`. Manhattan picks Korean fried chicken because it
@@ -33,13 +47,33 @@ Slate Vec DB searches the ratings for heat, sweetness, tang and crunch.
    flavor its own importance. For Hamming or Jaccard, move a rating from
    four to five to see the corresponding bit turn on.
 
+### Read the two comparisons
+
+| Control | What stays the same | What changes |
+| --- | --- | --- |
+| **Compare scores** | The menu and your preferences | The definition of a good match |
+| **Compare searches** | The query and scoring rule | Which candidates the search considers |
+
+If four of the five exact IDs also appear in an approximate result,
+the ID overlap is 4/5, or 80% recall@5. A tie at fifth place can change
+the ID without making the score worse. The [six-row experiment](project-guide/05-decisions.md)
+shows a genuine miss.
+
 ## Try Orbit
 
 Open the [text demo](http://127.0.0.1:8787/orbit.html) from the same server.
 Try **hot lava**, switch from Exact to HNSW, or tap a planet to search by
 example. **Add or edit** changes the current tab until you refresh it.
 
-The offline encoder uses TF-IDF, so shared words matter more than synonyms.
+The offline encoder uses TF-IDF. Words that occur in fewer descriptions
+carry more weight. Try `hot lava`, then change the query to `hot`. Look at
+how the shared words affect the ranking. Each search encodes the names,
+groups, descriptions and query together. The demo builds a fresh temporary
+cosine index and measures the search separately from that setup. See
+[the actual numbers](project-guide/04-tech-stack.md#build-a-tiny-text-search).
+
+### Optional embedding providers
+
 To enable a second option in the source menu, set environment variables
 for the local server before starting it. Keep keys out of browser code and Git.
 

@@ -1,90 +1,87 @@
-> Historical note from the original prototype. Use the [current tour](README.md) for v2.
+[Docs](../README.md) / [Project guide](README.md)
 
-# Structure
+# 3. Read the code one question at a time
 
-## What lives where
+Start in [records.py](../../vec_db/records.py) at `Collection.query`.
+You can understand an entire exact search before reading any of the graph
+code. Open [test_records.py](../../tests/test_records.py) alongside it.
 
-This is one Python service, not a monorepo. [main.py](../../main.py#L6) composes the application; [api/](../../api/) contains authentication and HTTP handlers; [vec_db/](../../vec_db/) mixes embedding, SQL, and numerical concerns, with custom vector storage isolated in [vec_db/storage/](../../vec_db/storage/). Root build files and two GitHub Actions workflows provide development and container commands.
+## Trace the iced filter
 
-```text
-main.py                  Application composition and lifespan
-api/
-  auth.py                Passwords and bearer-token identity
-  routers/               User and vector endpoints
-vec_db/
-  database.py, models.py  SQL engine, sessions, and tables
-  embeddings.py          Gemini and deterministic providers
-  distance.py, types.py   Exact metrics and enum
-  storage/               Binary storage and HNSW orchestration
-docs/                    Existing plans, request examples, and this guide
-.github/workflows/       Pylint and Docker publication
-Dockerfile, Makefile     Build and run commands
-pyproject.toml           Dependency and project declarations
+1. In `test_predicates`, find the record that matches the query vector
+   perfectly. Its tag is tea. The query asks for milk. Why does milk win?
+2. In `Collection.query`, find the local function `eligible`. It asks
+   [attributes.select_candidates](../../vec_db/attributes.py) for possible
+   rows. It decodes their JSON and checks each requested key with `equal`.
+   Follow `yield slot`. Python provides one matching slot at a time as
+   the search consumes the iterator.
+3. In [VecDB.exact](../../vec_db/storage/vec_db.py), follow `candidates`.
+   The engine skips deleted, quarantined and explicitly excluded slots.
+4. In [exact.top_k](../../vec_db/storage/exact.py), find `get_batch` and
+   `scores`. Each row gets one distance. The sort key is the distance
+   followed by the slot. Check which entries survive `[:k]`.
+5. Back in `Collection.query`, find `max_distance` and `_results`. The
+   cutoff can shorten the list. The last SQL lookup translates slots into
+   public IDs while keeping the ranked order.
+
+Run the filter test, a public ID test and a simulated interrupted write.
+The final test makes a temporary store report a disk error after log
+publication. It reopens twice and checks that the single row appears once.
+
+```sh
+uv run --frozen python -m pytest -q \
+  tests/test_records.py::test_predicates \
+  tests/test_records.py::test_logical_ids \
+  tests/test_wal.py::test_replay
 ```
 
-## Root
+Expect three passing tests. The `::` selects one test function in a file.
+To follow the failure, read [test_replay](../../tests/test_wal.py), then
+`Journal.recover` in [wal.py](../../vec_db/storage/wal.py).
 
-| File | Responsibility | Key exports or declarations | Called by |
-| --- | --- | --- | --- |
-| [main.py](../../main.py#L9) | Creates providers/storage, mounts routers and CORS, creates SQL tables during lifespan. | `app`, `lifespan`, `embedder`, `vec_db` | Uvicorn via Makefile and Docker CMD |
-| [pyproject.toml](../../pyproject.toml#L1) | Project metadata, minimum dependency versions, dev group, script declarations. | Project `vec-db-v0`, dev group | uv and build/install commands |
-| [.python-version](../../.python-version#L1) | Selects Python 3.12. | Runtime selection | uv development environment |
-| [Makefile](../../Makefile#L1) | Run, install, table creation, destructive cleanup/reset, tests, Docker. | `dev`, `start`, `init`, `install`, `test`, `clean`, `migrate`, `docker-build`, `docker-run` | Developers |
-| [Dockerfile](../../Dockerfile#L6) | Builds production environment and configures runtime process/storage/health check. | Builder and runtime stages | Docker build and publication workflow |
-| [.dockerignore](../../.dockerignore#L26) | Excludes local data, credentials, most documentation, and development files from build context. | Build context rules | Docker |
-| [README.md](../../README.md#L1) | Existing overview and usage; some statements differ from source. | Human documentation | New users; compare [gotchas](05-decisions.md#gotchas) |
+## Find a component
 
-## API
+Each row pairs the implementation with an example of the behavior it protects.
 
-| File | Responsibility | Key exports | Called by |
-| --- | --- | --- | --- |
-| [api/auth.py](../../api/auth.py#L16) | PBKDF2 hashes, JWT issuance, token decoding, username lookup. | `get_password_hash`, `verify_password`, `create_access_token`, `get_current_user` | User routes and protected vector dependencies |
-| [api/__init__.py](../../api/__init__.py) | Empty package marker. | None | Python package importer |
+| Question | Implementation | Tests |
+| --- | --- | --- |
+| Which names can an owner open? | [catalog.py](../../vec_db/catalog.py) | [Collections](../../tests/test_collections.py) |
+| How do IDs and filters survive writes? | [records.py](../../vec_db/records.py), [attributes.py](../../vec_db/attributes.py) | [Records](../../tests/test_records.py), [indexes](../../tests/test_attributes.py) |
+| What keeps a batch together? | [vec_db.py](../../vec_db/storage/vec_db.py), [wal.py](../../vec_db/storage/wal.py) | [Batches](../../tests/test_batch.py), [durability](../../tests/test_durability.py) |
+| How does a slot become a file offset? | [segments.py](../../vec_db/storage/segments.py), [vec_store.py](../../vec_db/storage/vec_store.py) | [Growth](../../tests/test_segments.py), [integrity](../../tests/test_integrity.py) |
+| Can a write interrupt a read? | [locks.py](../../vec_db/storage/locks.py), [reading and serialized](../../vec_db/storage/vec_store.py) | [Readers](../../tests/test_readers.py), [writer lock](../../tests/test_lock.py) |
+| What can be rebuilt after a restart? | [vec_db.py](../../vec_db/storage/vec_db.py), [secondary.py](../../vec_db/storage/secondary.py) | [Graph recovery](../../tests/test_recovery.py), [secondary indexes](../../tests/test_secondary.py) |
+| How are live records copied? | [compaction.py](../../vec_db/compaction.py), [backup.py](../../vec_db/backup.py) | [Compaction](../../tests/test_compaction.py), [restore](../../tests/test_backup.py) |
 
-## Routers
+## Find a search algorithm
 
-| File | Responsibility | Key exports | Called by |
-| --- | --- | --- | --- |
-| [api/routers/user.py](../../api/routers/user.py#L9) | Signup and OAuth2 form login. | `router`, `UserSignup`, `signup`, `login` | Application router registration; FastAPI dispatch |
-| [api/routers/vec.py](../../api/routers/vec.py#L9) | Text insertion, metadata deletion, exact distance, similar-vector lookup. | `router`, `VecAddRequest`, `get_vec_db`, `get_embedder`, four handlers | Application router registration; FastAPI dispatch |
-| [api/routers/__init__.py](../../api/routers/__init__.py) | Empty package marker. | None | Python package importer |
+| Question | Implementation | Tests |
+| --- | --- | --- |
+| How do two vectors get one score? | [distance.py](../../vec_db/distance.py), [types.py](../../vec_db/types.py) | [Distances](../../tests/test_distance.py), [weights](../../tests/test_weighted.py) |
+| Which neighbors form the reference answer? | [exact.py](../../vec_db/storage/exact.py) | [Exact scans](../../tests/test_exact.py) |
+| Who follows graph links? | [hnsw_index.py](../../vec_db/storage/hnsw_index.py) wraps the native library. [experiments/graph.py](../../experiments/graph.py) provides a separate Python implementation to study. | [Tuning](../../tests/test_hnsw_tuning.py), [Python graph](../../tests/test_python_graph.py) |
+| How do clusters become lists? | [clusters.py](../../vec_db/storage/clusters.py), [ivf.py](../../vec_db/storage/ivf.py) | [IVF-Flat](../../tests/test_ivf.py) |
+| Which codes make the shortlist? | [pq.py](../../vec_db/storage/pq.py), [ranking.py](../../vec_db/storage/ranking.py) | [Product quantization](../../tests/test_pq.py) |
+| How does bit search differ? | [binary.py](../../vec_db/binary.py), [binary routes](../../api/routers/binary.py) | [Binary search](../../tests/test_binary.py) |
 
-## Vec DB
+## Follow a request outside the engine
 
-| File | Responsibility | Key exports | Called by |
-| --- | --- | --- | --- |
-| [vec_db/__init__.py](../../vec_db/__init__.py#L4) | Eagerly imports providers, SQL singleton, models, metrics, and storage; loads dotenv afterward. | `init_db`, `get_db`, models, metrics, providers, `VecDB` | Application and HTTP/auth imports; package imports |
-| [vec_db/database.py](../../vec_db/database.py#L6) | Constructs singleton SQLAlchemy engine/session factory and creates tables. | `Base`, `Database`, `db` | Package facade and model declarations |
-| [vec_db/models.py](../../vec_db/models.py#L8) | Defines accounts and text-to-slot ownership metadata. | `User`, `Metadata` | Auth and user/vector routes |
-| [vec_db/embeddings.py](../../vec_db/embeddings.py#L10) | Provider interface, whole-text hash vectors, and Gemini requests. | `EmbeddingProvider`, `SimpleWordEmbedder`, `GeminiEmbeddingProvider` | Application selection; vector add handler |
-| [vec_db/distance.py](../../vec_db/distance.py#L6) | Pure Python exact distance calculations. | `dot`, `norm`, `get_distance` | Distance handler through package facade |
-| [vec_db/types.py](../../vec_db/types.py#L4) | Names the three exact-distance choices. | `DistanceMetric` | Models, distance functions, vector routes |
+- **HTTP.** [main.py](../../main.py) sets up the app.
+  [service_store.py](../../api/service_store.py) verifies the dataset.
+  [User routes](../../api/routers/user.py) issue tokens and
+  [auth.py](../../api/auth.py) resolves the caller. Follow `insert` and
+  `query_vectors` in [vec.py](../../api/routers/vec.py). Compare the
+  [SQL tables](../../vec_db/models.py) with the [HTTP test](../../tests/test_api_example.py).
+- **Demos.** [playground/app.py](../../playground/app.py) routes requests.
+  Read [flavors.py](../../playground/flavors.py) for recipe comparisons or
+  [search.py](../../playground/search.py) for the temporary text index.
+  Check [Flavor Lab](../../tests/test_flavors.py) and [Orbit](../../tests/test_orbit.py).
+- **Performance.** [benchmark.py](../../benchmark.py) times the engine.
+  Follow `measure` in [million.py](../../experiments/million.py) to see which
+  work the timer excludes. [test_million.py](../../tests/test_million.py)
+  checks the report on smaller data.
 
-## Storage
+For the full suite, run `make test`. PostgreSQL tests require a dedicated
+test database in `COOL_VEC_TEST_POSTGRES`. Leave it unset to skip those cases.
 
-| File | Responsibility | Key exports | Called by |
-| --- | --- | --- | --- |
-| [vec_db/storage/__init__.py](../../vec_db/storage/__init__.py#L2) | Re-exports storage classes. | `VecStore`, `HNSWIndex`, `VecDB` | Package facade and vector routes |
-| [vec_db/storage/vec_db.py](../../vec_db/storage/vec_db.py#L11) | Coordinates vector appends, graph insertion/saving, search result conversion, and close. | `VecDB`: `add`, `get`, `get_batch`, `search`, `close`, `count` | Application construction and vector routes |
-| [vec_db/storage/vec_store.py](../../vec_db/storage/vec_store.py#L15) | Creates/opens the binary format, maps a NumPy array, appends and retrieves slots. | `VecStore`, `MAGIC`, `VERSION`, `HEADER_SIZE`, `DTYPE_FLOAT32` | VecDB |
-| [vec_db/storage/hnsw_index.py](../../vec_db/storage/hnsw_index.py#L8) | Wraps native graph construction, add/query, save/load. | `HNSWIndex`: `add`, `add_batch`, `search`, `save`, `load` | VecDB; wrapper batch method has no application caller |
-
-## Workflows
-
-| File | Responsibility | Key declarations | Called by |
-| --- | --- | --- | --- |
-| [.github/workflows/pylint.yml](../../.github/workflows/pylint.yml#L3) | Sets up uv/Python, installs all dependency groups, lints tracked Python files. | `lint` job | Push and pull-request events |
-| [.github/workflows/docker-publish.yml](../../.github/workflows/docker-publish.yml#L3) | Logs into Docker Hub, derives tags, builds/pushes an amd64 image with layer caching. | `docker` job | Pushes to main and version tags |
-
-## Docs
-
-| File | Responsibility | Key contents | Used by |
-| --- | --- | --- | --- |
-| [docs/storage.md](../storage.md#L1) | Earlier storage design notes; several details are stale. | Proposed header/layout, storage rationale | Maintainers; compare [decisions](05-decisions.md#gotchas) |
-| [docs/postman_collection.json](../postman_collection.json#L1) | Example HTTP requests and login-token capture. | Signup, login, add, delete, distance | Postman users; no similarity request or substantive assertions |
-| [docs/roadmap.md](../roadmap.md#L1) | Future improvements, not implemented behavior. | 31 ordered roadmap items | Planning |
-| [docs/project-guide/README.md](README.md) | Entry point for this source-backed guide. | Tour, run caveats, reading order, unresolved questions | Maintainers |
-
-## Excluded
-
-The lockfile is generated dependency resolution, not an additional source module. Generic ignore boilerplate and local environment values are not reproduced. There are no tracked test source files in the inspected 30-file revision; the only test target points outside the repository, and the two tracked workflows perform linting and image publication. See [Makefile:19](../../Makefile#L19) and [workflows](#workflows).
+[Previous · Record lifecycle](02-flow.md) · [Next · Tools and text vectors](04-tech-stack.md)

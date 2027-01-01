@@ -1,8 +1,27 @@
+[Docs](README.md) / [Worked examples](project-guide/05-decisions.md)
+
 # Search and scoring
+
+A **metric** decides how close two vectors are. A **strategy** decides
+which candidates to inspect. Start with an exact scan and choose a metric
+that agrees with your idea of a good match. Try faster methods on the
+same data and measure [recall](benchmarks.md#read-a-report).
+
+| Goal | Python | HTTP `POST /vec/query` | Important constraint |
+| --- | --- | --- | --- |
+| Score all eligible rows | `db.exact(q)` or `notes.query(q, where=...)` | `"strategy":"exact"`, the default | Use for any supported dense metric. |
+| Follow a graph | `db.search(q)` | `"strategy":"hnsw"` | The metric must match the graph to use it. |
+| Check nearby groups | `db.ivf_search(q)` | `"strategy":"ivf_flat"` | Cosine or unweighted Euclidean only. |
+| Scan compact codes and rescore | `db.pq_search(q)` | `"strategy":"pq"` | Cosine or unweighted Euclidean only. |
+| Compare flags | `BinaryDB.search` | `POST /vec/binary/query` | A separate exact search over equal-width bit strings. |
+
+## Which IDs enter the search?
 
 Use `db.exact(q, k=10)` as a reference for approximate search. The embedded
 `VecDB` also supports `eligible` for physical row numbers and `exclude` for a
-single row. Results sort by increasing distance and then row number. The
+single row. Exact results sort by increasing distance and then physical row
+number. The collection translates winning slots back to public IDs after
+ranking. A tie between two drinks therefore need not be alphabetical. The
 default scan block holds 512 rows.
 
 Named collections use **public record IDs**. For example,
@@ -10,18 +29,68 @@ Named collections use **public record IDs**. For example,
 `notes.pq_search(q, eligible=["a", "b"])` follow the current live records
 even after replacement or compaction. The string `"1"` and integer `1` refer
 to different records. Passing `eligible=[]` returns no results.
+For metadata predicates use `notes.query(q, where={"iced": True})`. That
+method uses an exact scan. `notes.search(q)` has no `where` argument.
 
 ## Metrics
 
+The engine returns a `distance`. Lower values win, even when the numbers
+are negative. These examples compare tea `[2, 1]` with the request `[6, 7]`.
+The last two use the bit strings `1001` and `1101`.
+
+| Metric | Calculation | Result | Use when |
+| --- | --- | ---: | --- |
+| Euclidean (L2) | √(4² + 6²) | 7.2111 | Absolute changes in comparable units matter. |
+| Manhattan (L1) | 4 + 6 | 10 | You want to add individual gaps directly. |
+| Weighted Euclidean | √(1 × 4² + 4 × 6²) | 12.6491 | Acidity should count four times as much in the squared sum. |
+| Cosine | 1 − 19 / (√5 × √85) | 0.0784 | Proportions or direction matter most. |
+| Dot product | −(2 × 6 + 1 × 7) | −19 | Larger values aligned with the query should score better. |
+| Hamming | One position differs | 1 | Every different bit costs one. |
+| Jaccard | One difference across three active positions | 0.3333 | Shared zeros should carry no weight. |
+
+The **dot product** multiplies corresponding numbers and adds the products.
+A vector's **length** is the square root of its dot product with itself.
+Cosine similarity divides the dot product by the product of the two
+lengths. A zero vector has no direction. If your inputs are already unit
+length, squared Euclidean distance equals twice the cosine distance.
+Both then give the same mathematical ranking.
+
+Try the dense calculations without creating any files.
+
+```sh
+uv run --frozen python - <<'PY'
+from vec_db import DistanceMetric, get_distance
+
+for metric in DistanceMetric:
+    weights = [1, 4] if metric == DistanceMetric.WEIGHTED_EUCLIDEAN else None
+    score = get_distance([2, 1], [6, 7], metric, weights=weights)
+    print(metric.value, round(score, 4))
+PY
+```
+
+```text
+euclidean 7.2111
+dot_product -19.0
+cosine 0.0784
+manhattan 10.0
+weighted_euclidean 12.6491
+```
+
+### Stored space and query overrides
+
+A store's `space` sets the default metric and the graph's geometry.
+`"cosine"` maps to `DistanceMetric.COSINE`, `"l2"` to `EUCLIDEAN` and
+`"ip"` to `DOT_PRODUCT`. A fresh dense store defaults to cosine.
 Use finite float32 inputs with the configured dimension. Cosine requires
-nonzero vectors. Cosine distance is one minus cosine similarity. Euclidean
-distance uses the L2 norm. Inner product distance is the negative dot product.
+nonzero vectors. Check the scale of each feature before adding rows. A
+price in cents can overwhelm an unweighted rating between zero and ten.
 
 Choose a scoring rule per request with `"metric": "euclidean"` in the
 `/vec/query` JSON body, or `?metric=euclidean` on `/vec/similarity` and
 `/vec/distance`. Options are `cosine`, `euclidean`, `dot_product` (negative dot),
-`manhattan` and `weighted_euclidean`. Omitting the option preserves the current default. An
-override never changes the user preference or rebuilds a stored index.
+`manhattan` and `weighted_euclidean`. Omitting the option preserves the current default. A request
+override leaves the user preference and graph space unchanged. IVF-Flat
+and PQ can build a separate index for another supported metric.
 Embedded `search`, `exact` and collection `query` accept a `DistanceMetric`
 using the `metric` keyword. In Flavor Lab, **Compare scores** shows the
 winners side by side for the same preferences.
@@ -43,6 +112,13 @@ HNSW cannot score Manhattan, so filtered L1 searches always scan eligible rows.
 
 ## HNSW
 
+HNSW stands for Hierarchical Navigable Small World. Its graph links nearby
+vectors at several levels. Sparse upper levels help the search move across
+the dataset. Lower levels explore local neighbors. The engine's graph
+defaults are `m=32` for connectivity, `ef_construction=200` for the breadth
+of the build search and `ef=50` for the breadth of a query. Benchmark
+profiles can override these numbers.
+
 Embedded `db.search(q, k=10)` uses the graph when the requested metric matches
 its space. The graph selects up to ten candidates in this example. The engine
 rechecks inner products, ties and scores near numerical limits using the stored
@@ -53,8 +129,10 @@ The [HTTP API](api-demo.md) defaults to an exact scan over the caller's
 eligible records. Set `"strategy":"hnsw"` or `"approximate":true` on
 `POST /vec/query`. The similarity endpoint accepts `?approximate=true`.
 The filtered graph search collects eligible IDs in memory and reranks its
-candidates exactly. Small sets, incompatible metrics and incomplete candidate
-lists fall back to an exact scan.
+candidates exactly. The filtered path tries the graph when
+there are at least `max(128, 2*k)` eligible rows and the metric matches.
+It requests `2*k` candidates. Small sets, incompatible metrics or too few
+eligible candidates fall back to an exact scan of the allowed rows.
 
 ### Tune HNSW recall
 
@@ -73,6 +151,11 @@ settings by default. Its `--profile recall` uses a fixed breadth of 3,200
 without tuning on the measured queries.
 
 ## IVF-Flat
+
+The [six-row example](project-guide/05-decisions.md#ivf-flat-can-look-in-the-wrong-group)
+shows how an inverted file (IVF) can skip the best neighbor. `nlist` requests
+a number of groups. `nprobe` tells the search how many groups to try first.
+“Flat” means the search scores original vectors inside those groups.
 
 Use `db.ivf_search(query, k=5, nlist=16, nprobe=2)` on a VecDB or named
 collection. The first call trains deterministic k-means on a bounded sample
@@ -101,6 +184,19 @@ survive a restart. Use exact search
 for write-heavy workloads. Existing `approximate` requests still use HNSW.
 
 ## Product quantization
+
+In [the same six-row example](project-guide/05-decisions.md#product-quantization-can-give-different-rows-the-same-code),
+two different rows receive the same approximate score. `parts` sets the
+number of pieces per vector, `levels` limits the representative values for
+each piece and `rerank` sets how many original rows to revisit per result.
+
+For example, split a 32-dimensional vector into eight parts of four
+values each. Its original float32 numbers occupy 128 bytes. Its eight
+codes occupy eight bytes. The shared codebooks, row IDs and original
+vectors are additional storage. For a Euclidean query the engine computes
+a table of squared distances to the centers for each part. It looks up
+one entry per part, adds the eight values and takes the square root.
+This estimates the distance before exact reranking.
 
 Use `db.pq_search(query, k=5, levels=16, rerank=4)` for Euclidean
 or cosine retrieval. Each subvector gets a one-byte code pointing to its
@@ -141,13 +237,22 @@ Use a separate directory for packed bits. Hamming counts positions that
 differ. Jaccard distance divides that count by the number of positions
 where either vector has a 1. Two all-zero vectors have distance zero.
 
-```python
+```sh
+uv run --frozen python - <<'PY'
+from tempfile import TemporaryDirectory
 from vec_db import BinaryDB, BinaryMetric
 
-with BinaryDB("data/flags", dim=4) as flags:
-    key = flags.add([1, 0, 0, 1])
-    print(flags.search([1, 1, 0, 1], metric=BinaryMetric.JACCARD))
-    print(flags.get(key))
+with TemporaryDirectory() as root:
+    with BinaryDB(root, dim=4) as flags:
+        key = flags.add([1, 0, 0, 1])
+        print(flags.search([1, 1, 0, 1], metric=BinaryMetric.JACCARD))
+        print(flags.get(key))
+PY
+```
+
+```text
+[{'id': 0, 'distance': 0.3333333333333333}]
+[1, 0, 0, 1]
 ```
 
 The embedded SQLite file `binary.db` stores packed bytes and the bit width.

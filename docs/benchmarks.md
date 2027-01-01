@@ -1,4 +1,46 @@
+[Docs](README.md) / [Why recall changes](project-guide/05-decisions.md)
+
 # Benchmarks and experiments
+
+Start with two questions. **How often does a faster search recover the
+exact neighbors? How long does it take?** The following check uses 256
+synthetic vectors and five measured queries. It runs the same four
+methods as the million-vector experiment in a temporary store.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run --frozen python -m experiments.million \
+  --rows 256 --dim 8 --queries 5 --k 3
+```
+
+## Read a report
+
+Open the printed JSON at `results.search`. For this small example, check
+that `exact.recall_at_k` is 1 and `exact.underfilled` is 0. Each method has
+its own entry. The timings depend on your machine.
+
+| Field | Meaning | What to check |
+| --- | --- | --- |
+| `recall_at_k` | For each query, count IDs shared with the exact top k, divide by k and average across queries. | Two shared IDs out of three give 2/3 for that query. |
+| `underfilled` | Number of queries with fewer than k unique results | A full list can still contain the wrong IDs. |
+| `first_query_seconds` | Time for one first call, including any training and snapshot work | Keep it separate from warm requests. |
+| `latency_ms.p50` | Median time for a measured query in milliseconds | Half of measured requests finish by this point. |
+| `latency_ms.p95` and `p99` | Estimates of the slower end of the distribution | Five queries are too few to characterize rare slow requests. |
+| `qps` | Measured queries divided by total timed search seconds | This loop issues one query at a time. |
+
+The report also gives `results.allocated_bytes` for disk allocation and
+`results.peak_rss_kib` for peak process memory in KiB. The latter includes
+Python and work done during construction. A smaller index file need not
+translate into an equal reduction in peak memory.
+
+## Pick an experiment
+
+- Use [benchmark.py](../benchmark.py) to measure individual inserts,
+  checkpoints and graph search. The report puts search metrics directly
+  under `results`.
+- Use [experiments.million](../experiments/million.py) to compare exact,
+  HNSW, IVF-Flat and PQ on the same queries.
+- Use the [paging test](paging.md) to investigate reading known IDs under
+  a memory limit. It answers a different question from nearest-neighbor search.
 
 ## Engine benchmarks on Linux
 
@@ -30,8 +72,8 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run --frozen python -m experiments.m
 ```
 
 The default run generates one million 32-dimensional float32 vectors in
-batches of 128. A separate random stream generates held-out queries. Both
-streams use seed 42. Change `--rows`, `--dim`, `--seed`, `--queries`,
+batches of 128. A separate random stream generates held-out queries. The two
+streams come from independent children of the same seed (42 by default). Change `--rows`, `--dim`, `--seed`, `--queries`,
 `--warmup` and `--k` to compare workloads. The database lives in a new
 temporary directory and is removed when the run exits normally.
 
@@ -105,9 +147,38 @@ for profile in baseline recall; do
 done
 ```
 
+## Reading the earlier million-row results
+
+The [recall experiment](https://github.com/rushikeshg25/slate-vec-db/pull/140)
+changed the search settings. The later [IVF-Flat](https://github.com/rushikeshg25/slate-vec-db/pull/142)
+and [PQ](https://github.com/rushikeshg25/slate-vec-db/pull/143) experiment
+kept the recall profile fixed and changed how the engine scores and selects
+candidates. These are separate comparisons.
+
+The latency runs compared revisions `2d25aeb` and `1f08b79` on one million
+rows with cosine distance and `k=10`. The table shows median warm query
+times in milliseconds for independently built stores. Synthetic used
+ten measured queries and GloVe used fifty. Both versions returned the
+same ordered IDs and distances in the recorded comparison. Neither run
+underfilled any of the reported methods.
+
+| Dataset | Method | Earlier p50 (ms) | Later p50 (ms) | Recall@10 in both |
+| --- | --- | ---: | ---: | ---: |
+| Synthetic, 32 dimensions | IVF-Flat | 376.37 | 49.04 | 98% |
+| Synthetic, 32 dimensions | PQ | 333.21 | 84.10 | 83% |
+| GloVe, 25 dimensions | IVF-Flat | 395.32 | 52.16 | 100% |
+| GloVe, 25 dimensions | PQ | 148.81 | 165.30 | 96.4% |
+
+**GloVe PQ was slower in the fresh runs.** Other workloads were active.
+A separate check alternated the two revisions on one CPU for three passes
+over the same queries. In that check GloVe PQ fell from 449.99 to
+142.67 ms at the median. Different conditions changed the conclusion.
+Use repeated measurements on your target hardware before estimating a
+latency budget.
+
 ## Experimental Python HNSW
 
-Run `OPENBLAS_NUM_THREADS=1 python -m experiments.compare_graph python` and
+Run `OPENBLAS_NUM_THREADS=1 uv run --frozen python -m experiments.compare_graph python` and
 repeat with `native`. Both build a cosine graph with M=12, construction
 breadth 64 and query breadth 50. On a local 1,000 × 64 fixture and 50 held-out
 queries, the Python version achieved 86% recall@10, 1,895 queries/s and a
@@ -121,7 +192,7 @@ Its JSON files are independent of production indexes. Keep the native default.
 
 ## Precision and memory experiment
 
-Run `OPENBLAS_NUM_THREADS=1 python -m experiments.precision ranking --rows 4000 --dim 256`.
+Run `OPENBLAS_NUM_THREADS=1 uv run --frozen python -m experiments.precision ranking --rows 4000 --dim 256`.
 Repeat in fresh processes with `store` and `graph` for separate memory measurements.
 In an earlier local Linux run, a seeded sample of 50 queries produced these results.
 
